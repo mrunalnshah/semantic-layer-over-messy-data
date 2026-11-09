@@ -1,0 +1,41 @@
+# Reruns the whole system on every push: sample CSV → DuckDB → dbt → pytest → promptfoo.
+# Uses the committed 500-row sample and the 1B Llama, so a run takes minutes.
+name: eval
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    env:
+      LLM_MODEL: llama3.2:1b
+      PROMPTFOO_FAILED_TEST_EXIT_CODE: "0"  # a low score is a result, not a broken build
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: uv sync --locked  # fails if uv.lock is out of date with pyproject.toml
+
+      - name: Start Ollama and pull the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /dev/null 2>&1 &  # no-op if the installer already started the service
+          timeout 60 sh -c 'until curl -sf http://localhost:11434/api/tags > /dev/null; do sleep 1; done'
+          ollama pull "$LLM_MODEL"
+
+      - name: "Stage 1: build the database from the sample"
+        run: |
+          uv run python -m pipeline.load data/sample.csv
+          uv run --directory pipeline/dbt dbt run
+
+      - name: "Stage 3: pytest benchmark"
+        run: uv run pytest eval -s
+
+      - name: "Stage 3: promptfoo scores"
+        run: uv run python eval/run_promptfoo.py eval
