@@ -1,0 +1,7 @@
+# The semantic layer: what each table and column means, and (later) metric definitions.
+# query/context_builder.py will read this file; the placeholder doesn't yet.
+version: 2
+
+models:
+  - name: complaints
+    description: One row per consumer complaint sent to a company. Placeholder copy of the raw CSV.

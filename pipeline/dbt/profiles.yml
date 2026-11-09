@@ -1,0 +1,8 @@
+# Where dbt builds: the same DuckDB file as DB_PATH in pipeline/load.py.
+# The path is relative to this folder.
+cfpb:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../../data/cfpb.duckdb

@@ -1,0 +1,7 @@
+# dbt project: turns raw_complaints into modeled tables and holds the semantic layer.
+# Always run dbt from this folder, because profiles.yml uses a path relative to it:
+#   uv run --directory pipeline/dbt dbt run
+name: cfpb
+version: "1.0.0"
+profile: cfpb
+model-paths: ["models"]
