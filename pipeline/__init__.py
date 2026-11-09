@@ -1,0 +1,1 @@
+"""Stage 1, data pipeline: the raw CSV into DuckDB (load.py), then dbt models and the semantic layer (dbt/)."""
