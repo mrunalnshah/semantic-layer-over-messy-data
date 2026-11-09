@@ -1,0 +1,18 @@
+# The benchmark. Each item is one question and its gold SQL: the query that answers it
+# correctly. pytest and promptfoo both read this file, so they always test the same thing.
+# (The `vars:` nesting is promptfoo's test-case format.)
+
+- description: count all complaints
+  vars:
+    question: How many complaints are there?
+    gold_sql: SELECT count(*) FROM complaints
+
+- description: complaints per product
+  vars:
+    question: How many complaints are there for each product?
+    gold_sql: SELECT "Product", count(*) FROM complaints GROUP BY "Product"
+
+- description: on-time response rate
+  vars:
+    question: What share of complaints got a timely response?
+    gold_sql: SELECT avg(CASE WHEN "Timely response?" = 'Yes' THEN 1 ELSE 0 END) FROM complaints
