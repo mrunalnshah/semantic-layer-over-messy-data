@@ -1,0 +1,20 @@
+# Staging models: internal plumbing, not shown to the LLM (semantic_layer.yml is).
+version: 2
+
+models:
+  - name: stg_complaints
+    description: >
+      One row per raw complaint with snake_case names, real types, trimmed text,
+      NULL for blanks, cleaned state and ZIP, and boolean flags. Categories still use
+      the raw (pre-rename) names. Each cleaning rule is numbered in the SQL.
+    columns:
+      - name: complaint_id
+        data_tests: [unique, not_null]
+      - name: date_received
+        data_tests: [not_null]
+      - name: product_raw
+        data_tests: [not_null]
+      - name: company_name
+        data_tests: [not_null]
+      - name: timely_response
+        data_tests: [not_null]

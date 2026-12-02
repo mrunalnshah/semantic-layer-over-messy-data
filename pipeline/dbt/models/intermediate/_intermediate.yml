@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: int_complaints_mapped
+    description: >
+      stg_complaints plus current product, sub_product and issue names (from the seeds
+      product_map, sub_product_map, issue_map). Raw names kept in *_raw columns for audit.
+    columns:
+      - name: complaint_id
+        data_tests: [unique, not_null]
+      - name: product
+        data_tests: [not_null]

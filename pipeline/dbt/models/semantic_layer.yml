@@ -1,7 +1,352 @@
-# The semantic layer: what each table and column means, and (later) metric definitions.
-# query/context_builder.py will read this file; the placeholder doesn't yet.
+# The semantic layer: what each table and column the LLM can query means, which values
+# a category column can take, how the tables join, and the business metrics as fixed SQL.
+#
+# One file, three readers:
+#   - dbt:   descriptions become docs; data_tests are run by `dbt build` (so the allowed
+#            values and join keys written here are *checked* against the data, not hoped).
+#   - query/context_builder.py (via pipeline/semantic_layer.py): turns this file into the
+#            prompt context for the "semantic" setup. The "clean" setup uses only the
+#            table and column names (and keys); the "raw" setup ignores this file.
+#   - pipeline/semantic_layer.py validate: checks every table/column named here exists
+#            in DuckDB and every metric's SQL runs (part of `python -m pipeline`).
+#
+# What the context builder reads, and how:
+#   model description               -> a comment above CREATE TABLE
+#   column description              -> a comment after the column
+#   unique + not_null tests         -> PRIMARY KEY
+#   relationships test              -> REFERENCES other_table(column)
+#   allowed_values test             -> "Values: 'a', 'b', ..." (the full list)
+#   column config.meta.examples     -> "e.g. ..." (for columns with too many values to list)
+#   fct_complaints config.meta      -> about, metrics, glossary sections
+#
+# Only the five models below are shown to the LLM; staging/intermediate models are not.
 version: 2
 
 models:
-  - name: complaints
-    description: One row per consumer complaint sent to a company. Placeholder copy of the raw CSV.
+  # --------------------------------------------------------------------------------
+  - name: fct_complaints
+    description: >
+      One row per consumer complaint sent to a financial company through the CFPB.
+      Join to dim_company, dim_product, dim_issue and dim_location for names.
+    config:
+      meta:
+        about: >
+          CFPB Consumer Complaint Database: complaints from US consumers about financial
+          products and services (credit reports, debt collection, credit cards, mortgages,
+          bank accounts, loans, money transfers), each forwarded by the CFPB to the
+          company for a response. The database holds a random sample of the complaints
+          received since December 2011. About 80% of complaints are about credit reporting
+          and name one of the three credit bureaus.
+
+        # Business metrics, each a fixed SQL aggregate over fct_complaints (no alias).
+        # Use as: SELECT <sql> FROM fct_complaints [JOIN dims ...] [WHERE ...] [GROUP BY ...].
+        # Rates are fractions between 0 and 1.
+        metrics:
+          - name: complaint_count
+            label: Number of complaints
+            description: How many complaints.
+            sql: count(*)
+
+          - name: timely_response_rate
+            label: Timely (on-time) response rate
+            description: Share of complaints the company answered within the CFPB's time limit.
+            sql: avg(case when timely_response then 1.0 else 0.0 end)
+
+          - name: untimely_response_count
+            label: Untimely responses
+            description: Number of complaints the company did not answer on time.
+            sql: count(*) filter (where not timely_response)
+
+          - name: closed_complaint_count
+            label: Closed complaints
+            description: Number of complaints the company has closed (any company_response starting with 'Closed').
+            sql: count(*) filter (where company_response like 'Closed%')
+
+          - name: in_progress_count
+            label: Complaints in progress
+            description: Number of complaints the company has not closed yet.
+            sql: count(*) filter (where company_response = 'In progress')
+
+          - name: monetary_relief_rate
+            label: Monetary relief rate
+            description: Among closed complaints, the share closed with monetary relief (the consumer got money back).
+            sql: >-
+              count(*) filter (where company_response = 'Closed with monetary relief')
+              / nullif(count(*) filter (where company_response like 'Closed%'), 0)
+
+          - name: relief_rate
+            label: Relief rate (any relief)
+            description: Among closed complaints, the share closed with any relief, monetary or non-monetary.
+            sql: >-
+              count(*) filter (where company_response in ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief'))
+              / nullif(count(*) filter (where company_response like 'Closed%'), 0)
+
+          - name: explanation_only_rate
+            label: Closed with explanation rate
+            description: Among closed complaints, the share closed with only an explanation (no relief).
+            sql: >-
+              count(*) filter (where company_response = 'Closed with explanation')
+              / nullif(count(*) filter (where company_response like 'Closed%'), 0)
+
+          - name: avg_days_to_company
+            label: Average days to forward
+            description: Average number of days from the CFPB receiving a complaint to sending it to the company.
+            sql: avg(days_to_company)
+
+          - name: median_days_to_company
+            label: Median days to forward
+            description: Median number of days from the CFPB receiving a complaint to sending it to the company.
+            sql: median(days_to_company)
+
+          - name: public_response_rate
+            label: Public response rate
+            description: Share of complaints where the company published a public statement about the complaint (not counting "chooses not to provide a public response").
+            sql: >-
+              avg(case when company_public_response is not null
+                        and company_public_response not like '%chooses not to provide a public response%'
+                   then 1.0 else 0.0 end)
+
+          - name: web_submission_rate
+            label: Web submission rate
+            description: Share of complaints submitted through the CFPB website.
+            sql: avg(case when submitted_via = 'Web' then 1.0 else 0.0 end)
+
+          - name: servicemember_complaint_count
+            label: Servicemember complaints
+            description: Number of complaints from servicemembers, veterans or their families.
+            sql: count(*) filter (where is_servicemember)
+
+          - name: older_american_complaint_count
+            label: Older American complaints
+            description: Number of complaints from consumers aged 62 or older.
+            sql: count(*) filter (where is_older_american)
+
+          - name: company_count
+            label: Number of companies
+            description: Number of distinct companies complained about.
+            sql: count(distinct company_id)
+
+        # Business words -> how to express them in this schema.
+        glossary:
+          - term: credit bureaus, credit reporting agencies, the big three
+            meaning: Equifax, Experian and TransUnion. Filter with dim_company.is_credit_bureau = true.
+          - term: when a complaint was filed / made / submitted / received; "in 2024"; "per month"
+            meaning: Use fct_complaints.date_received, e.g. year(date_received) = 2024 or date_trunc('month', date_received).
+          - term: on time, timely, late, untimely
+            meaning: fct_complaints.timely_response (true = on time). See the timely_response_rate metric.
+          - term: closed, resolved
+            meaning: company_response LIKE 'Closed%'. 'In progress' means not closed yet.
+          - term: relief, refund, got money back
+            meaning: company_response = 'Closed with monetary relief' (money) or 'Closed with non-monetary relief' (e.g. a corrected report).
+          - term: rate, share, percentage, proportion
+            meaning: A fraction between 0 and 1 (multiply by 100 only if a percent is asked for). Use the matching metric when one exists.
+          - term: company names
+            meaning: Stored as the company's legal name, often upper case, e.g. 'JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION'. Match loosely with ILIKE, e.g. company_name ILIKE '%chase%'.
+          - term: product names (credit card complaints, mortgage complaints, ...)
+            meaning: Use dim_product.product with one of its listed values. Old category names from before 2017 and 2023 were already mapped to these current names, so every year is covered.
+          - term: state, where the consumer lives
+            meaning: fct_complaints.state_code (two-letter code, e.g. 'TX'). Full names and Census regions are in dim_location.
+
+    # (No rows lost in cleaning is checked by tests/assert_no_complaints_dropped_or_duplicated.sql.)
+    columns:
+      - name: complaint_id
+        description: The CFPB's complaint number. Primary key.
+        data_tests: [unique, not_null]
+      - name: date_received
+        description: Date the CFPB received the complaint. Use this for "when" questions.
+        data_tests: [not_null]
+      - name: date_sent_to_company
+        description: Date the CFPB forwarded the complaint to the company.
+      - name: days_to_company
+        description: Days from date_received to date_sent_to_company (0 = same day). NULL when the dates are inconsistent.
+      - name: company_id
+        description: The company complained about.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_company'), field: company_id}
+      - name: product_id
+        description: The product or service the complaint is about.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_product'), field: product_id}
+      - name: issue_id
+        description: The problem the consumer reported. NULL for a handful of complaints with no issue.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_issue'), field: issue_id}
+      - name: state_code
+        description: Two-letter code of the consumer's state or territory, e.g. 'CA'. NULL if not given.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_location'), field: state_code}
+      - name: zip_code
+        description: Consumer's 5-digit ZIP code. NULL when missing or masked by the CFPB for privacy.
+      - name: zip3
+        description: First 3 digits of the ZIP code, known even for many masked ZIPs.
+      - name: submitted_via
+        description: How the consumer submitted the complaint.
+        data_tests:
+          - allowed_values:
+              arguments:
+                values: ['Web', 'Referral', 'Phone', 'Postal mail', 'Fax', 'Email']
+      - name: company_response
+        description: >
+          How the company responded. 'Closed with relief', 'Closed without relief' and
+          'Closed' are older categories (before 2017).
+        data_tests:
+          - allowed_values:
+              arguments:
+                values:
+                  - Closed with explanation
+                  - Closed with non-monetary relief
+                  - Closed with monetary relief
+                  - In progress
+                  - Untimely response
+                  - Closed without relief
+                  - Closed
+                  - Closed with relief
+      - name: company_public_response
+        description: The company's optional public statement about the complaint. NULL when it gave none.
+        data_tests:
+          - allowed_values:
+              arguments:
+                values:
+                  - Company has responded to the consumer and the CFPB and chooses not to provide a public response
+                  - Company believes it acted appropriately as authorized by contract or law
+                  - Company chooses not to provide a public response
+                  - Company disputes the facts presented in the complaint
+                  - Company believes the complaint is the result of a misunderstanding
+                  - Company believes complaint caused principally by actions of third party outside the control or direction of the company
+                  - Company believes the complaint provided an opportunity to answer consumer's questions
+                  - Company can't verify or dispute the facts in the complaint
+                  - Company believes complaint is the result of an isolated error
+                  - Company believes complaint represents an opportunity for improvement to better serve consumers
+                  - Company believes complaint relates to a discontinued policy or procedure
+      - name: timely_response
+        description: True if the company responded within the CFPB's time limit.
+        data_tests: [not_null]
+      - name: is_servicemember
+        description: True if the consumer is a servicemember, veteran or military family member.
+        data_tests: [not_null]
+      - name: is_older_american
+        description: True if the consumer is 62 or older.
+        data_tests: [not_null]
+
+  # --------------------------------------------------------------------------------
+  - name: dim_company
+    description: One row per company that received complaints.
+    columns:
+      - name: company_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: company_name
+        description: The company's legal name as reported to the CFPB. Match with ILIKE.
+        config:
+          meta:
+            examples:
+              - TRANSUNION INTERMEDIATE HOLDINGS, INC.
+              - EQUIFAX, INC.
+              - Experian Information Solutions Inc.
+              - BANK OF AMERICA, NATIONAL ASSOCIATION
+              - JPMORGAN CHASE & CO.
+              - CAPITAL ONE FINANCIAL CORPORATION
+              - WELLS FARGO & COMPANY
+        data_tests: [unique, not_null]
+      - name: is_credit_bureau
+        description: True for the three nationwide credit bureaus (Equifax, Experian, TransUnion).
+        data_tests: [not_null]
+
+  # --------------------------------------------------------------------------------
+  - name: dim_product
+    description: >
+      One row per product and sub-product, using CFPB's current (2023+) category names.
+      Older names were mapped to these, so every year of data uses the same names.
+    columns:
+      - name: product_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: product
+        description: The product category.
+        data_tests:
+          - not_null
+          - allowed_values:
+              arguments:
+                values:
+                  - Credit reporting or other personal consumer reports
+                  - Debt collection
+                  - Credit card
+                  - Checking or savings account
+                  - Mortgage
+                  - Money transfer, virtual currency, or money service
+                  - Student loan
+                  - Vehicle loan or lease
+                  - Payday loan, title loan, personal loan, or advance loan
+                  - Prepaid card
+                  - Debt or credit management
+      - name: sub_product
+        description: The more specific product type. NULL when the consumer did not choose one.
+        config:
+          meta:
+            examples:
+              - Credit reporting
+              - Checking account
+              - General-purpose credit card or charge card
+              - Conventional home mortgage
+              - Medical debt
+              - Federal student loan servicing
+
+  # --------------------------------------------------------------------------------
+  - name: dim_issue
+    description: >
+      One row per issue and sub-issue the consumer reported. Issues renamed by CFPB were
+      mapped to their current names where there is a clear equivalent.
+    columns:
+      - name: issue_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: issue
+        description: The problem the consumer reported.
+        config:
+          meta:
+            examples:
+              - Incorrect information on your report
+              - Improper use of your report
+              - Problem with a company's investigation into an existing problem
+              - Attempts to collect debt not owed
+              - Managing an account
+              - Struggling to pay mortgage
+        data_tests: [not_null]
+      - name: sub_issue
+        description: A more specific description of the issue. NULL when there is none.
+        config:
+          meta:
+            examples:
+              - Information belongs to someone else
+              - Reporting company used your report improperly
+              - Debt is not yours
+
+  # --------------------------------------------------------------------------------
+  - name: dim_location
+    description: One row per US state, territory or military mail code.
+    columns:
+      - name: state_code
+        description: Two-letter code. Primary key; fct_complaints.state_code refers to it.
+        data_tests: [unique, not_null]
+      - name: state_name
+        description: Full name, e.g. 'California'.
+      - name: location_type
+        description: What kind of place the code is.
+        data_tests:
+          - allowed_values:
+              arguments:
+                values: ['State', 'Federal district', 'Territory', 'Freely associated state', 'Military mail']
+      - name: region
+        description: US Census region for the 50 states and DC; 'Territories' or 'Military' otherwise.
+        data_tests:
+          - allowed_values:
+              arguments:
+                values: ['Northeast', 'Midwest', 'South', 'West', 'Territories', 'Military']
+      - name: division
+        description: US Census division, e.g. 'Pacific', 'New England'.

@@ -1,8 +1,11 @@
 # Where dbt builds: the same DuckDB file as DB_PATH in pipeline/load.py.
-# The path is relative to this folder.
+# `python -m pipeline` passes the absolute path in CFPB_DB_PATH. Without it, the path is
+# relative to the folder dbt runs in, so run dbt from here:
+#   uv run --directory pipeline/dbt dbt build
 cfpb:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: ../../data/cfpb.duckdb
+      path: "{{ env_var('CFPB_DB_PATH', '../../data/cfpb.duckdb') }}"
+      threads: 4

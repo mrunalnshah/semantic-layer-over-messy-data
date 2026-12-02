@@ -1,0 +1,56 @@
+# Reference tables kept in git as CSV and loaded by `dbt seed` (part of `dbt build`).
+# Editing a mapping = editing a CSV row; the models that use them never change.
+version: 2
+
+seeds:
+  - name: product_map
+    description: >
+      Product-level renames. CFPB renamed its product categories on 2017-04-24 and
+      2023-08-25; each old product name maps to the current (2023+) product it became.
+      Used when sub_product_map has no more specific row.
+    columns:
+      - name: raw_product
+        description: A product name as it appears in the raw CSV.
+        data_tests: [unique, not_null]
+      - name: product
+        description: The current product name it maps to.
+        data_tests: [not_null]
+
+  - name: sub_product_map
+    config:
+      column_types: {raw_sub_product: varchar}  # mostly filled, but empty cells must stay text NULLs
+    description: >
+      Sub-product-level renames, for cases a product-level rename can't express: an old
+      sub-product moved to a different current product (e.g. Consumer Loan / Vehicle loan
+      -> Vehicle loan or lease / Loan), or kept its product but was renamed (e.g.
+      Mortgage / Conventional fixed mortgage -> Conventional home mortgage). An empty
+      raw_sub_product matches complaints with no sub-product. Takes precedence over product_map.
+    columns:
+      - name: raw_product
+        data_tests: [not_null]
+      - name: raw_sub_product
+        description: Empty means "complaints that have no sub-product".
+      - name: product
+        data_tests: [not_null]
+      - name: sub_product
+        data_tests: [not_null]
+
+  - name: issue_map
+    description: >
+      Issue renames. Only renames with a clear one-to-one current equivalent are mapped;
+      old issues with no clear equivalent (e.g. "Rewards", "Credit decision / Underwriting")
+      keep their original name. Sub-issues are not mapped.
+    columns:
+      - name: raw_issue
+        data_tests: [unique, not_null]
+      - name: issue
+        data_tests: [not_null]
+
+  - name: us_states
+    description: >
+      Every location code that appears in the CFPB State column: 50 states, DC, US
+      territories, freely associated states and military mail codes (AA, AE, AP), with
+      US Census Bureau regions and divisions for the 50 states and DC.
+    columns:
+      - name: state_code
+        data_tests: [unique, not_null]

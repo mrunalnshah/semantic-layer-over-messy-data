@@ -1,0 +1,2 @@
+# Files dbt must not parse: Jupyter autosave copies would define every model twice.
+.ipynb_checkpoints/

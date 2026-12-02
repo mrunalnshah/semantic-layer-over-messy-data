@@ -21,6 +21,8 @@ async def on_message(message: cl.Message) -> None:
 
 def to_markdown(answer: Answer) -> str:
     """Renders an Answer as one Markdown message."""
+    if answer.route == "out_of_scope":  # a conversational reply: no SQL, table or bold headline
+        return answer.text + "\n\n*" + " ".join(answer.assumptions) + "*"
     parts = [f"**{answer.text}**"]
     if answer.sql:
         parts.append(f"```sql\n{answer.sql}\n```")
@@ -28,7 +30,10 @@ def to_markdown(answer: Answer) -> str:
         parts.append(_table(answer.columns, answer.rows[:MAX_ROWS_SHOWN]))
         if len(answer.rows) > MAX_ROWS_SHOWN:
             parts.append(f"Showing {MAX_ROWS_SHOWN} of {len(answer.rows):,} rows.")
-    parts.append("Assumptions: " + ("; ".join(answer.assumptions) or "none"))
+    if answer.assumptions:
+        parts.append("**Assumptions**\n" + "\n".join(f"- {a}" for a in answer.assumptions))
+    else:
+        parts.append("Assumptions: none")
     return "\n\n".join(parts)
 
 

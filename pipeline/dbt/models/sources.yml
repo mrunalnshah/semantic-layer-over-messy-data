@@ -4,5 +4,15 @@ version: 2
 sources:
   - name: raw
     schema: main
+    description: Written by pipeline/load.py. Never edited by dbt.
     tables:
       - name: raw_complaints
+        description: >
+          A random sample of the CFPB Consumer Complaint Database CSV, one row per
+          complaint, every column stored as text under its original CSV name.
+        columns:
+          - name: Complaint ID
+            quote: true   # the raw name has a space, so tests must quote it
+            data_tests: [unique, not_null]
+      - name: raw_load_info
+        description: One row describing the load (source file, snapshot date, row counts, seed).

@@ -1,0 +1,49 @@
+raw_product,raw_sub_product,product,sub_product
+Bank account or service,Other bank product/service,Checking or savings account,Other banking product or service
+Bank account or service,(CD) Certificate of deposit,Checking or savings account,CD (Certificate of Deposit)
+Bank account or service,Cashing a check without an account,"Money transfer, virtual currency, or money service",Check cashing service
+Consumer Loan,Vehicle loan,Vehicle loan or lease,Loan
+Consumer Loan,Vehicle lease,Vehicle loan or lease,Lease
+Credit card or prepaid card,General-purpose prepaid card,Prepaid card,General-purpose prepaid card
+Credit card or prepaid card,Government benefit card,Prepaid card,Government benefit card
+Credit card or prepaid card,Gift card,Prepaid card,Gift card
+Credit card or prepaid card,Payroll card,Prepaid card,Payroll card
+Credit card or prepaid card,Student prepaid card,Prepaid card,Student prepaid card
+Credit reporting,,Credit reporting or other personal consumer reports,Credit reporting
+"Credit reporting, credit repair services, or other personal consumer reports",Credit repair services,Debt or credit management,Credit repair services
+Debt collection,"Other (i.e. phone, health club, etc.)",Debt collection,Other debt
+Debt collection,Credit card,Debt collection,Credit card debt
+Debt collection,Medical,Debt collection,Medical debt
+Debt collection,Payday loan,Debt collection,Payday loan debt
+Debt collection,Mortgage,Debt collection,Mortgage debt
+Debt collection,Auto,Debt collection,Auto debt
+Debt collection,Non-federal student loan,Debt collection,Private student loan debt
+Debt collection,Federal student loan,Debt collection,Federal student loan debt
+"Money transfer, virtual currency, or money service",Traveler's check or cashier's check,"Money transfer, virtual currency, or money service","Money order, traveler's check or cashier's check"
+"Money transfer, virtual currency, or money service",Money order,"Money transfer, virtual currency, or money service","Money order, traveler's check or cashier's check"
+"Money transfer, virtual currency, or money service",Debt settlement,Debt or credit management,Debt settlement
+"Money transfer, virtual currency, or money service",Refund anticipation check,"Payday loan, title loan, personal loan, or advance loan",Tax refund anticipation loan or check
+Mortgage,Conventional fixed mortgage,Mortgage,Conventional home mortgage
+Mortgage,Conventional adjustable mortgage (ARM),Mortgage,Conventional home mortgage
+Mortgage,Other mortgage,Mortgage,Other type of mortgage
+Mortgage,Second mortgage,Mortgage,Other type of mortgage
+Mortgage,Home equity loan or line of credit,Mortgage,Home equity loan or line of credit (HELOC)
+Other financial service,Debt settlement,Debt or credit management,Debt settlement
+Other financial service,Credit repair,Debt or credit management,Credit repair services
+Other financial service,Check cashing,"Money transfer, virtual currency, or money service",Check cashing service
+Other financial service,Money order,"Money transfer, virtual currency, or money service","Money order, traveler's check or cashier's check"
+Other financial service,Traveler’s/Cashier’s checks,"Money transfer, virtual currency, or money service","Money order, traveler's check or cashier's check"
+Other financial service,Refund anticipation check,"Payday loan, title loan, personal loan, or advance loan",Tax refund anticipation loan or check
+Other financial service,Foreign currency exchange,"Money transfer, virtual currency, or money service",Foreign currency exchange
+Payday loan,,"Payday loan, title loan, personal loan, or advance loan",Payday loan
+Prepaid card,General purpose card,Prepaid card,General-purpose prepaid card
+Prepaid card,Gift or merchant card,Prepaid card,Gift card
+Prepaid card,Government benefit payment card,Prepaid card,Government benefit card
+Prepaid card,Electronic Benefit Transfer / EBT card,Prepaid card,Government benefit card
+Prepaid card,ID prepaid card,Prepaid card,General-purpose prepaid card
+Prepaid card,Other special purpose card,Prepaid card,General-purpose prepaid card
+Prepaid card,Transit card,Prepaid card,General-purpose prepaid card
+Prepaid card,Mobile wallet,"Money transfer, virtual currency, or money service",Mobile or digital wallet
+Student loan,Non-federal student loan,Student loan,Private student loan
+Virtual currency,Domestic (US) money transfer,"Money transfer, virtual currency, or money service",Virtual currency
+Virtual currency,International money transfer,"Money transfer, virtual currency, or money service",Virtual currency

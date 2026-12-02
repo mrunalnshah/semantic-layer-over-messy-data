@@ -1,7 +1,33 @@
-# dbt project: turns raw_complaints into modeled tables and holds the semantic layer.
-# Always run dbt from this folder, because profiles.yml uses a path relative to it:
-#   uv run --directory pipeline/dbt dbt run
+# dbt project: turns raw_complaints into a clean star schema and holds the semantic layer.
+#
+#   raw_complaints (source, all text)          loaded by pipeline/load.py
+#     -> stg_complaints        (view)          staging: names, types, blanks, ZIP, state, tags
+#     -> int_complaints_mapped (view)          old product/sub-product/issue names -> current ones
+#     -> fct_complaints + dim_company, dim_product, dim_issue, dim_location   (tables)
+#
+# The marts and their meaning (descriptions, allowed values, metrics) are documented in
+# models/semantic_layer.yml, the file the query side reads.
+#
+# Run from the project root (dbt build = seeds + models + tests, in dependency order):
+#   uv run --directory pipeline/dbt dbt build
+# or run the whole pipeline (download -> load -> dbt build -> semantic layer check):
+#   uv run python -m pipeline
 name: cfpb
 version: "1.0.0"
 profile: cfpb
 model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+
+models:
+  cfpb:
+    staging:
+      +materialized: view      # cheap to rebuild, always reflects raw_complaints
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table     # what the LLM queries: stored, so queries are fast
+
+seeds:
+  cfpb:
+    +quote_columns: false      # seed column names are plain snake_case

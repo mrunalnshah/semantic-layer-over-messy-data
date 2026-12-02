@@ -14,5 +14,9 @@ pipeline/dbt/logs/
 .files/
 chainlit.md
 
+# OS and Jupyter clutter
+.DS_Store
+.ipynb_checkpoints/
+
 # Start Docs
 inner-docs/

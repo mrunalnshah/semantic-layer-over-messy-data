@@ -1,5 +1,7 @@
 # Steps: build the end-to-end skeleton
 
+> **Historical guide.** This is how the placeholder skeleton was built (Steps 0–5). The data pipeline and query modules have since replaced the placeholders: for today's commands see the [README](README.md); for the data and cleaning rules see [docs/data.md](docs/data.md).
+
 From raw CSV to evaluation report, one stage at a time. Each step gives the files to create, the commands to run, and a check that tells you it worked. The [README](README.md) and [docs/](docs/architecture.md) explain the design; this file builds it.
 
 - Run every command from the project root (the folder holding `pyproject.toml`). They work on macOS, Linux and Windows.

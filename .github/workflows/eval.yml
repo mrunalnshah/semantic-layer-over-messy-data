@@ -1,4 +1,5 @@
-# Reruns the whole system on every push: sample CSV → DuckDB → dbt → pytest → promptfoo.
+# Reruns the whole system on every push: sample CSV → DuckDB → dbt build → semantic layer
+# check → pytest → promptfoo.
 # Uses the committed 500-row sample and the 1B Llama, so a run takes minutes.
 name: eval
 
@@ -30,9 +31,8 @@ jobs:
           ollama pull "$LLM_MODEL"
 
       - name: "Stage 1: build the database from the sample"
-        run: |
-          uv run python -m pipeline.load data/sample.csv
-          uv run --directory pipeline/dbt dbt run
+        # load -> dbt build (seeds, models, data tests) -> semantic layer check; no download
+        run: uv run python -m pipeline --csv data/sample.csv
 
       - name: "Stage 3: pytest benchmark"
         run: uv run pytest eval -s

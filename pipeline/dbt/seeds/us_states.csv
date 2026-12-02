@@ -1,0 +1,64 @@
+state_code,state_name,location_type,region,division
+AL,Alabama,State,South,East South Central
+AK,Alaska,State,West,Pacific
+AZ,Arizona,State,West,Mountain
+AR,Arkansas,State,South,West South Central
+CA,California,State,West,Pacific
+CO,Colorado,State,West,Mountain
+CT,Connecticut,State,Northeast,New England
+DE,Delaware,State,South,South Atlantic
+DC,District of Columbia,Federal district,South,South Atlantic
+FL,Florida,State,South,South Atlantic
+GA,Georgia,State,South,South Atlantic
+HI,Hawaii,State,West,Pacific
+ID,Idaho,State,West,Mountain
+IL,Illinois,State,Midwest,East North Central
+IN,Indiana,State,Midwest,East North Central
+IA,Iowa,State,Midwest,West North Central
+KS,Kansas,State,Midwest,West North Central
+KY,Kentucky,State,South,East South Central
+LA,Louisiana,State,South,West South Central
+ME,Maine,State,Northeast,New England
+MD,Maryland,State,South,South Atlantic
+MA,Massachusetts,State,Northeast,New England
+MI,Michigan,State,Midwest,East North Central
+MN,Minnesota,State,Midwest,West North Central
+MS,Mississippi,State,South,East South Central
+MO,Missouri,State,Midwest,West North Central
+MT,Montana,State,West,Mountain
+NE,Nebraska,State,Midwest,West North Central
+NV,Nevada,State,West,Mountain
+NH,New Hampshire,State,Northeast,New England
+NJ,New Jersey,State,Northeast,Middle Atlantic
+NM,New Mexico,State,West,Mountain
+NY,New York,State,Northeast,Middle Atlantic
+NC,North Carolina,State,South,South Atlantic
+ND,North Dakota,State,Midwest,West North Central
+OH,Ohio,State,Midwest,East North Central
+OK,Oklahoma,State,South,West South Central
+OR,Oregon,State,West,Pacific
+PA,Pennsylvania,State,Northeast,Middle Atlantic
+RI,Rhode Island,State,Northeast,New England
+SC,South Carolina,State,South,South Atlantic
+SD,South Dakota,State,Midwest,West North Central
+TN,Tennessee,State,South,East South Central
+TX,Texas,State,South,West South Central
+UT,Utah,State,West,Mountain
+VT,Vermont,State,Northeast,New England
+VA,Virginia,State,South,South Atlantic
+WA,Washington,State,West,Pacific
+WV,West Virginia,State,South,South Atlantic
+WI,Wisconsin,State,Midwest,East North Central
+WY,Wyoming,State,West,Mountain
+PR,Puerto Rico,Territory,Territories,Territories
+GU,Guam,Territory,Territories,Territories
+VI,U.S. Virgin Islands,Territory,Territories,Territories
+AS,American Samoa,Territory,Territories,Territories
+MP,Northern Mariana Islands,Territory,Territories,Territories
+UM,U.S. Minor Outlying Islands,Territory,Territories,Territories
+MH,Marshall Islands,Freely associated state,Territories,Territories
+FM,Federated States of Micronesia,Freely associated state,Territories,Territories
+PW,Palau,Freely associated state,Territories,Territories
+AA,Armed Forces Americas,Military mail,Military,Military
+AE,Armed Forces Europe,Military mail,Military,Military
+AP,Armed Forces Pacific,Military mail,Military,Military

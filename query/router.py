@@ -1,10 +1,23 @@
 """Router: decides which path a question takes through the system.
 
-What it should decide is an open question (see context.md). Until then there is one
-path, "sql", and every question takes it.
+Two paths:
+    "sql"           a question about the complaint data: context -> LLM -> SQL -> answer
+    "out_of_scope"  anything else (greetings, small talk, general knowledge, requests to
+                    change data): the LLM writes a short reply saying it's out of scope
+
+The LLM makes the call (llm.classify), because "is this about the data?" is a judgment
+about meaning, not keywords. Only an empty message is decided without it. The router is
+the same in every setup, so it doesn't bias the comparison between them.
 """
+
+from query import llm
+
+SQL = "sql"
+OUT_OF_SCOPE = "out_of_scope"
 
 
 def route(question: str) -> str:
-    """Returns the name of the path `question` takes. Placeholder: always "sql"."""
-    return "sql"
+    """Returns SQL or OUT_OF_SCOPE for `question`. Raises if Ollama isn't running."""
+    if not question.strip():
+        return OUT_OF_SCOPE
+    return SQL if llm.classify(question) == "data" else OUT_OF_SCOPE

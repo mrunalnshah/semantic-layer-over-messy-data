@@ -8,12 +8,13 @@ Three stages. Each box in the proposal's diagram is one file with one function, 
 flowchart TB
     subgraph S1 ["1 · Data pipeline — pipeline/"]
         direction LR
-        CSV[("complaints.csv")] --> LOAD["load.py"] --> RAW[("raw_complaints")] --> DBT["dbt models"] --> CLEAN[("complaints")]
+        DL["download.py"] --> CSV[("complaints.csv")] --> LOAD["load.py<br/>1M random rows"] --> RAW[("raw_complaints")] --> DBT["dbt build<br/>staging → mapped → marts"] --> CLEAN[("fct_complaints<br/>+ 4 dims")]
         SL["semantic_layer.yml"] -.- DBT
     end
     subgraph S2 ["2 · Query time — ask(question) → Answer"]
         direction LR
         R["router"] --> CB["context<br/>builder"] --> LLM["llm"] --> SC["sql<br/>compiler"] --> CK["sql<br/>checker"] --> EX["executor"] --> AC["answer<br/>composer"]
+        R -->|"out of scope"| DEC["llm.decline"] --> AC
     end
     subgraph S3 ["Callers — they only see ask()"]
         direction LR
@@ -39,11 +40,13 @@ sequenceDiagram
     participant M as answer_composer
     U->>A: question
     A->>R: route(question)
+    R->>L: classify(question)
+    L-->>R: DATA (OTHER → llm.decline → Answer, stop)
     R-->>A: "sql"
     A->>C: build_context(question, route)
-    C->>E: DESCRIBE complaints
+    C->>E: DESCRIBE each table of the setup
     E-->>C: columns
-    C-->>A: CREATE TABLE complaints (...)
+    C-->>A: CREATE TABLEs (+ semantic layer if SETUP=semantic)
     A->>L: generate(question, context)
     L-->>A: reply with SQL in a code block
     A->>S: compile_sql(reply)
@@ -59,20 +62,22 @@ sequenceDiagram
 
 ## Module contracts
 
-| Box | File | Interface | Placeholder today |
+| Box | File | Interface | Today |
 |---|---|---|---|
-| Python | `pipeline/load.py` | CSV → table `raw_complaints` | first N rows, every column as text |
-| dbt | `pipeline/dbt/` | `raw_complaints` → `complaints` | `select *`; `semantic_layer.yml` has one description |
-| Router | `query/router.py` | `route(question) → str` | always `"sql"` |
-| Context Builder | `query/context_builder.py` | `build_context(question, route) → str` | columns of `complaints` as `CREATE TABLE` |
-| LLM | `query/llm.py` | `generate(question, context) → str` | Llama 3.2 on Ollama, fixed prompt, temperature 0 |
+| Download | `pipeline/download.py` | `download(refresh) → csv path` | resumable, retries with backoff, snapshot-pinned, writes `snapshot.json` |
+| Python | `pipeline/load.py` | CSV → `raw_complaints` + `raw_load_info` | deterministic random sample (default 1M), every column as text |
+| dbt | `pipeline/dbt/` | `raw_complaints` → `fct_complaints` + 4 dims | 13 cleaning rules, 3 rename seeds, 55 data tests |
+| Semantic layer | `pipeline/semantic_layer.py` | `load() → SemanticLayer`, `validate()` | reads `semantic_layer.yml`: descriptions, values, keys, 15 metrics, glossary |
+| Router | `query/router.py` | `route(question) → "sql" \| "out_of_scope"` | LLM classifies (JSON output, few-shot chat turns) |
+| Context Builder | `query/context_builder.py` | `build_context(question, route) → str` | `SETUP` = raw / clean / semantic |
+| LLM | `query/llm.py` | `generate`, `classify`, `decline` | Llama 3.2 on Ollama, temperature 0, 8k context |
 | SQL Compiler | `query/sql_compiler.py` | `compile_sql(reply) → str` | pulls the SQL out of the reply's code block |
-| SQLGlot | `query/sql_checker.py` | `check_sql(sql) → str` | must parse as one read-only query |
-| DuckDB | `query/executor.py` | `run(sql) → (columns, rows)` | fresh read-only connection per query |
-| Answer Composer | `query/answer_composer.py` | `compose(question, sql, columns, rows) → Answer` | one cell → its value, else a row count |
+| SQLGlot | `query/sql_checker.py` | `check_sql(sql) → str` | one read query; real tables only; known columns |
+| DuckDB | `query/executor.py` | `run(sql, max_rows=None) → (columns, rows)` | fresh read-only connection per query |
+| Answer Composer | `query/answer_composer.py` | `compose(...)`, `out_of_scope(reply) → Answer` | value or size, plus sample/date/renaming assumptions |
 | Chainlit | `query/chat.py` | message → rendered `Answer` | answer, SQL, first 20 rows, assumptions |
 
-`Answer` = `text, sql, columns, rows, assumptions, error`
+`Answer` = `text, sql, columns, rows, assumptions, error, route`
 
 ## When something fails
 
@@ -80,7 +85,8 @@ sequenceDiagram
 flowchart LR
     ASK["ask(question)"] --> W{"What failed?"}
     W -->|"nothing"| OK["Answer"]
-    W -->|"the SQL"| BAD["Answer with error set<br/>won't parse · not a read query · DuckDB rejects it<br/>→ evals count it wrong"]
+    W -->|"not a data question"| OOS["Answer with route = out_of_scope<br/>LLM's reply, no SQL"]
+    W -->|"the SQL"| BAD["Answer with error set<br/>won't parse · not a read query · unknown table/column · DuckDB rejects it<br/>→ evals count it wrong"]
     W -->|"the system"| DOWN["raises<br/>Ollama down · no database<br/>→ pytest and CI go red"]
 ```
 
@@ -88,22 +94,19 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    classDef planned stroke-dasharray: 5 5
-    CSV[("complaints.csv<br/>text columns")] --> RAW[("raw_complaints<br/>exact copy")]
-    RAW --> NOW[("complaints<br/>today: select *")]
-    RAW -.-> RULES["cleaning models<br/>one per rule"]:::planned
-    RULES -.-> MODEL[("complaints + company,<br/>product, issue, location")]:::planned
-    YML["semantic_layer.yml<br/>descriptions + ~12 metrics"]:::planned -.-> CB["context builder"]
+    CSV[("complaints.csv<br/>text columns")] --> RAW[("raw_complaints<br/>1M-row random sample")]
+    RAW --> STG["stg_complaints<br/>R1–R10"]
+    STG --> INT["int_complaints_mapped<br/>rename seeds"]
+    INT --> MODEL[("fct_complaints + company,<br/>product, issue, location")]
+    YML["semantic_layer.yml<br/>descriptions + 15 metrics"] --> CB["context builder"]
 ```
-
-Planned model, from the proposal:
 
 ```mermaid
 erDiagram
-    COMPLAINT }o--|| COMPANY : "against"
-    COMPLAINT }o--|| PRODUCT : "about"
-    COMPLAINT }o--|| ISSUE : "raises"
-    COMPLAINT }o--|| LOCATION : "filed from"
+    FCT_COMPLAINTS }o--|| DIM_COMPANY : "company_id"
+    FCT_COMPLAINTS }o--|| DIM_PRODUCT : "product_id"
+    FCT_COMPLAINTS }o--o| DIM_ISSUE : "issue_id"
+    FCT_COMPLAINTS }o--o| DIM_LOCATION : "state_code"
 ```
 
-Dashed = planned; the work is in the [backlog](../context.md#after-setup-research-backlog).
+Every cleaning rule and judgment call: [data.md](data.md).

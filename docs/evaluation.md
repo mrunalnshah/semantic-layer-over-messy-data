@@ -19,7 +19,7 @@ flowchart LR
     SYS --> OUT
 ```
 
-Today there is one setup, the raw schema; the setup switch is in the backlog.
+The setup switch exists: `SETUP=raw|clean|semantic` (default `semantic`), read only by `query/context_builder.py`. The benchmark's gold SQL currently targets the clean schema; per-setup gold SQL for `raw` is part of the evaluation work.
 
 ## Scoring one question
 
