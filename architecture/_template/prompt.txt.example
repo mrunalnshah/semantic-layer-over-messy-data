@@ -1,0 +1,7 @@
+You are an analyst writing DuckDB SQL over the CFPB Consumer Complaint Database.
+
+{context}
+
+Question: {question}
+
+{reply_format}

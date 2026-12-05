@@ -1,12 +1,13 @@
-"""Reads the semantic layer (pipeline/dbt/models/semantic_layer.yml) into plain Python objects.
+"""Reads the semantic layer (dbt/models/semantic_layer.yml, next to this file) into plain Python objects.
 
 This module owns the YAML format, so the context builder never parses YAML itself and
 only sees tables, columns, metrics and glossary entries. `validate()` checks the file
 against the built database: dbt tests check the data, but nothing in dbt checks that a
 documented column still exists or that a metric's SQL still runs.
 
-Check the semantic layer from the project root (after `dbt build`):
-    uv run python -m pipeline.semantic_layer
+The pipeline runs validate() after every build of this architecture (context.py's
+validate hook). To check by hand, from the project root:
+    uv run python -m architecture.s1_clean_tables.semantic_layer --dataset sample
 """
 
 import re
@@ -79,18 +80,15 @@ def load(path: Path = SEMANTIC_LAYER_PATH) -> SemanticLayer:
     return SemanticLayer(about, tables, metrics, glossary)
 
 
-def validate(layer: SemanticLayer, run) -> list[str]:
+def validate(layer: SemanticLayer, db) -> list[str]:
     """Returns every problem found (empty list = all good).
 
-    `run(sql) -> (columns, rows)` runs SQL on the built database (query.executor.run).
+    `db` is the built database as this architecture sees it (a query.executor.Database).
     Checks that each documented table and column exists, each relationship points to a
     documented table, and each metric's SQL runs against fct_complaints.
     """
     problems = []
-    _, rows = run("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'main'")
-    actual: dict[str, set[str]] = {}
-    for table_name, column_name in rows:
-        actual.setdefault(table_name, set()).add(column_name)
+    actual = {table: set(columns) for table, columns in db.tables().items()}
     documented = {t.name for t in layer.tables}
     for table in layer.tables:
         if table.name not in actual:
@@ -106,7 +104,7 @@ def validate(layer: SemanticLayer, run) -> list[str]:
             problems.append(f"{table.name} has undocumented columns: {', '.join(sorted(undocumented))}")
     for metric in layer.metrics:
         try:
-            run(f"SELECT {metric.sql} AS {metric.name} FROM fct_complaints")
+            db.run(f"SELECT {metric.sql} AS {metric.name} FROM fct_complaints")
         except Exception as error:  # any failure means the metric definition is broken
             problems.append(f"metric {metric.name} doesn't run: {error}")
     return problems
@@ -140,10 +138,17 @@ def _clean(text) -> str:
 
 
 if __name__ == "__main__":
-    from query.executor import run  # imported here: the pipeline itself doesn't depend on query/
+    import argparse
 
+    from architecture import load as load_architecture
+    from pipeline import datasets
+
+    parser = argparse.ArgumentParser(description="Check the semantic layer against a built dataset.")
+    parser.add_argument("--dataset", choices=list(datasets.DATASETS), help="default: $CFPB_DATASET or full")
+    args = parser.parse_args()
+    database = load_architecture("s1_clean_tables").database(datasets.get(args.dataset))
     layer = load()
-    found = validate(layer, run)
+    found = validate(layer, database)
     print(f"{len(layer.tables)} tables, {sum(len(t.columns) for t in layer.tables)} columns, "
           f"{len(layer.metrics)} metrics, {len(layer.glossary)} glossary entries")
     for problem in found:

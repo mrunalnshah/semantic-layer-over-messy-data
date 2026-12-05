@@ -1,0 +1,15 @@
+# The one dbt profile every architecture's dbt project uses (profile: cfpb in its
+# dbt_project.yml). The pipeline passes both values, so a build always lands in the right
+# dataset file and in the architecture's own schema:
+#   CFPB_DB_PATH  the dataset's DuckDB file (data/cfpb_full.duckdb, data/cfpb_sample.duckdb)
+#   CFPB_SCHEMA   the architecture's schema: its folder name, e.g. s1_clean_tables
+# Build through the pipeline, not with a bare `dbt build`:
+#   uv run python -m pipeline --architecture s1_clean_tables
+cfpb:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('CFPB_DB_PATH') }}"
+      schema: "{{ env_var('CFPB_SCHEMA') }}"
+      threads: 4

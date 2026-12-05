@@ -1,0 +1,22 @@
+# Your architecture's card. Copy this folder to architecture/sN_short_name/ first.
+# All four fields are required; the report shows title, author and summary.
+title: One line saying what this architecture does
+author: Your Name
+summary: >
+  Two or three sentences: the idea, and what it changes compared with the architecture it
+  builds on (the baseline s0, or another one). The report shows this next to the score.
+
+# Which tables the LLM's SQL runs against:
+#   raw                    raw_complaints exactly as loaded (delete dbt.example/)
+#   self                   your own dbt project in dbt/ (rename dbt.example/ to dbt/)
+#   s1_clean_tables        another architecture's tables (it must have tables: self)
+tables: raw
+
+# Optional. The architecture this one adds a single change to; the report shows the gain
+# or loss against it.
+# builds_on: s2_semantic_layer
+
+# Optional. Shared query-time steps to switch on (all off by default); see
+# architecture/README.md for the list.
+# pipeline:
+#   repair: 1   # retries after unusable SQL, 0-3

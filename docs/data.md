@@ -2,25 +2,28 @@
 
 Profile of the full CFPB file (snapshot 2026-12-01): **19,556,230 complaints, 15 columns, 2011-12-01 to 2026-11-30**. Every count below is from that profile. Each cleaning rule lives in exactly one dbt file, named in the last column.
 
+These are the rules of architecture **s1** (Mark's dbt project, [architecture/s1_clean_tables/dbt/](../architecture/s1_clean_tables/dbt/)). s2 queries the same tables; s0 and the benchmark's gold SQL read the raw table untouched. The benchmark's `full` dataset is a slightly earlier snapshot than this profile: 19,028,339 complaints, received 2011-12-01 to 2026-11-09. Its counts differ a little, but the problems and the rules are the same.
+
 ## Pipeline
 
 ```mermaid
 flowchart LR
-    DL["download.py<br/>zip → complaints.csv<br/>resumable, snapshot-pinned"] --> LD["load.py<br/>random 1M-row sample<br/>raw_complaints (all text)"]
+    DL["download.py<br/>zip → complaints.csv<br/>resumable, snapshot-pinned"] --> LD["load.py<br/>every row (full) or sample.csv<br/>raw_complaints (all text)"]
     LD --> STG["stg_complaints<br/>names, types, blanks,<br/>state, ZIP, tags"]
     STG --> INT["int_complaints_mapped<br/>old names → current<br/>(seeds)"]
     INT --> F["fct_complaints"]
     INT --> D["dim_company · dim_product<br/>dim_issue · dim_location"]
     F & D --> SL["semantic_layer.yml<br/>descriptions, values,<br/>15 metrics, glossary"]
+    DEFS["definitions/*.csv<br/>approved by people"] --> DS["schema definitions<br/>e.g. issue_severity"]
 ```
 
-`uv run python -m pipeline` runs all of it, then checks the semantic layer against the database.
+`uv run python -m pipeline` runs all of it: it loads the data and the definitions, builds every architecture's tables into its own schema, and runs each architecture's checks. For s1, that check compares the semantic layer with the database. The definitions (what "serious" means, for example) are not cleaning rules: the benchmark's gold SQL reads them, and from s4 on the architectures will ([definitions/](../definitions/README.md)).
 
-## Sampling
+## Datasets and sampling
 
-The CSV is ordered newest-first, so its first 10,000 rows all fall between 2024-01-05 and 2026-07-20, which hides the 2017 and 2023 renames. `load.py` takes a **deterministic random sample** instead: the 1,000,000 rows with the smallest `hash(Complaint ID, seed)`. The same CSV, row count and seed always give the same rows, on any machine. `data/sample.csv` (500 rows, used by CI) is drawn the same way and spans 2012–2026.
+The benchmark loads **every row** (dataset `full`). CI loads `data/sample.csv` (dataset `sample`): 500 rows drawn from the 2026-12-01 export by a **deterministic random sample**, the rows with the smallest `hash(Complaint ID, seed)`. The sample spans 2012–2026. A random sample is needed because the CSV is ordered newest-first: its first 10,000 rows all fall between 2024-01-05 and 2026-07-20, which hides the 2017 and 2023 renames.
 
-Counts in answers are counts **in the sample**. The answer composer says so in every answer's assumptions.
+Loading a sample of a big CSV is still supported: give a dataset a row count in [pipeline/datasets.py](../pipeline/datasets.py). The same CSV, row count and seed always give the same rows, on any machine. When the loaded data is a sample, every answer's assumptions say that counts are counts in the sample.
 
 ## Cleaning rules
 
@@ -56,4 +59,4 @@ These are judgment calls. Each one is visible in a seed or model, so a different
 
 ## How it's checked
 
-`dbt build` runs 55 data tests on every build. They cover: keys unique and not null; every foreign key resolves; every category column holds only its documented values (the `allowed_values` test, the same list the LLM is shown); every product maps to one of the 11 current names; no complaint is dropped or duplicated (raw rows = fact rows); and no duplicate mapping rows. Then `pipeline/semantic_layer.py` checks that every documented table and column exists, every database column is documented, and all 15 metrics run.
+`dbt build` runs 55 data tests on every build. They cover: keys unique and not null; every foreign key resolves; every category column holds only its documented values (the `allowed_values` test, the same list the LLM is shown); every product maps to one of the 11 current names; no complaint is dropped or duplicated (raw rows = fact rows); and no duplicate mapping rows. Then `architecture/s1_clean_tables/semantic_layer.py` checks that every documented table and column exists, every database column is documented, and all 15 metrics run.

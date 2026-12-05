@@ -1,0 +1,3905 @@
+{
+ "schema_version": 2,
+ "run_id": "20261205T145222Z_full_llama3.2",
+ "note": "new branch: a0-a3 recreated as s0-s3, same content",
+ "dataset": {
+  "name": "full",
+  "fingerprint": "aeee4c55248bc220-all",
+  "answers_frozen_at": "2026-12-04T00:23:00+00:00"
+ },
+ "model": {
+  "name": "llama3.2",
+  "options": {
+   "temperature": 0,
+   "seed": 42,
+   "num_ctx": 8192
+  },
+  "ollama_version": "0.40.21",
+  "model_digest": "a80c4f17acd5",
+  "parameter_size": "3.2B",
+  "quantization": "Q4_K_M"
+ },
+ "settings": {
+  "router": "bypassed",
+  "query_timeout_s": 120.0,
+  "cases_sha": "088982fdd06626a0",
+  "cases_total": 100,
+  "cases_run": [
+   "q001",
+   "q002",
+   "q003",
+   "q004",
+   "q005",
+   "q006",
+   "q007",
+   "q008",
+   "q009",
+   "q010",
+   "q011",
+   "q012",
+   "q013",
+   "q014",
+   "q015",
+   "q016",
+   "q017",
+   "q018",
+   "q019",
+   "q020",
+   "q021",
+   "q022",
+   "q023",
+   "q024",
+   "q025",
+   "q026",
+   "q027",
+   "q028",
+   "q029",
+   "q030",
+   "q031",
+   "q032",
+   "q033",
+   "q034",
+   "q035",
+   "q036",
+   "q037",
+   "q038",
+   "q039",
+   "q040",
+   "q041",
+   "q042",
+   "q043",
+   "q044",
+   "q045",
+   "q046",
+   "q047",
+   "q048",
+   "q049",
+   "q050",
+   "q051",
+   "q052",
+   "q053",
+   "q054",
+   "q055",
+   "q056",
+   "q057",
+   "q058",
+   "q059",
+   "q060",
+   "q061",
+   "q062",
+   "q063",
+   "q064",
+   "q065",
+   "q066",
+   "q067",
+   "q068",
+   "q069",
+   "q070",
+   "q071",
+   "q072",
+   "q073",
+   "q074",
+   "q075",
+   "q076",
+   "q077",
+   "q078",
+   "q079",
+   "q080",
+   "q081",
+   "q082",
+   "q083",
+   "q084",
+   "q085",
+   "q086",
+   "q087",
+   "q088",
+   "q089",
+   "q090",
+   "q091",
+   "q092",
+   "q093",
+   "q094",
+   "q095",
+   "q096",
+   "q097",
+   "q098",
+   "q099",
+   "q100"
+  ],
+  "subset": false
+ },
+ "code": {
+  "git_commit": "69043f3",
+  "git_branch": "feature/insight-architecture",
+  "git_dirty": true,
+  "shared_code": "1d4b045860bb",
+  "python": "3.12.15",
+  "duckdb": "2.0.0",
+  "sqlglot": "30.30.0"
+ },
+ "status": "complete",
+ "started_at": "2026-12-05T15:23:30+00:00",
+ "finished_at": "2026-12-05T15:41:33+00:00",
+ "architecture": {
+  "name": "s3_sql_repair",
+  "title": "Semantic layer + SQL repair",
+  "author": "Mrunal Shah",
+  "summary": "The same tables and context as s2 (clean star schema plus the semantic layer). When the LLM's SQL can't be used (no SQL, doesn't parse, unknown table or column, DuckDB error, timeout), it gets the error back once and writes the SQL again. The difference from s2 is the value of one repair try alone.",
+  "tables": "s1_clean_tables",
+  "fingerprint": "dd05fb7de9c1455a",
+  "pipeline": {
+   "repair": 1
+  },
+  "builds_on": "s2_semantic_layer"
+ },
+ "prompt_template": "Answer the question using this DuckDB database.\n\n{context}\n\nQuestion: {question}\n\n{reply_format}",
+ "reply_format": "Reply with one DuckDB SQL query in a ```sql code block, and nothing else.",
+ "contexts": {
+  "3713e715bb42": "-- CFPB Consumer Complaint Database: complaints from US consumers about financial products and services (credit reports, debt collection, credit cards, mortgages, bank accounts, loans, money transfers), each forwarded by the CFPB to the company for a response. The database holds a random sample of the complaints received since December 2011. About 80% of complaints are about credit reporting and name one of the three credit bureaus.\n\n-- fct_complaints: One row per consumer complaint sent to a financial company through the CFPB. Join to dim_company, dim_product, dim_issue and dim_location for names.\nCREATE TABLE fct_complaints (\n  complaint_id BIGINT PRIMARY KEY,  -- The CFPB's complaint number. Primary key.\n  date_received DATE,  -- Date the CFPB received the complaint. Use this for \"when\" questions.\n  date_sent_to_company DATE,  -- Date the CFPB forwarded the complaint to the company.\n  days_to_company BIGINT,  -- Days from date_received to date_sent_to_company (0 = same day). NULL when the dates are inconsistent.\n  company_id INTEGER REFERENCES dim_company(company_id),  -- The company complained about.\n  product_id INTEGER REFERENCES dim_product(product_id),  -- The product or service the complaint is about.\n  issue_id INTEGER REFERENCES dim_issue(issue_id),  -- The problem the consumer reported. NULL for a handful of complaints with no issue.\n  state_code VARCHAR REFERENCES dim_location(state_code),  -- Two-letter code of the consumer's state or territory, e.g. 'CA'. NULL if not given.\n  zip_code VARCHAR,  -- Consumer's 5-digit ZIP code. NULL when missing or masked by the CFPB for privacy.\n  zip3 VARCHAR,  -- First 3 digits of the ZIP code, known even for many masked ZIPs.\n  submitted_via VARCHAR,  -- How the consumer submitted the complaint. Values: 'Web', 'Referral', 'Phone', 'Postal mail', 'Fax', 'Email'.\n  company_response VARCHAR,  -- How the company responded. 'Closed with relief', 'Closed without relief' and 'Closed' are older categories (before 2017). Values: 'Closed with explanation', 'Closed with non-monetary relief', 'Closed with monetary relief', 'In progress', 'Untimely response', 'Closed without relief', 'Closed', 'Closed with relief'.\n  company_public_response VARCHAR,  -- The company's optional public statement about the complaint. NULL when it gave none. Values: 'Company has responded to the consumer and the CFPB and chooses not to provide a public response', 'Company believes it acted appropriately as authorized by contract or law', 'Company chooses not to provide a public response', 'Company disputes the facts presented in the complaint', 'Company believes the complaint is the result of a misunderstanding', 'Company believes complaint caused principally by actions of third party outside the control or direction of the company', 'Company believes the complaint provided an opportunity to answer consumer''s questions', 'Company can''t verify or dispute the facts in the complaint', 'Company believes complaint is the result of an isolated error', 'Company believes complaint represents an opportunity for improvement to better serve consumers', 'Company believes complaint relates to a discontinued policy or procedure'.\n  timely_response BOOLEAN,  -- True if the company responded within the CFPB's time limit.\n  is_servicemember BOOLEAN,  -- True if the consumer is a servicemember, veteran or military family member.\n  is_older_american BOOLEAN  -- True if the consumer is 62 or older.\n);\n\n-- dim_company: One row per company that received complaints.\nCREATE TABLE dim_company (\n  company_id INTEGER PRIMARY KEY,  -- Primary key.\n  company_name VARCHAR UNIQUE,  -- The company's legal name as reported to the CFPB. Match with ILIKE. e.g. 'TRANSUNION INTERMEDIATE HOLDINGS, INC.', 'EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'JPMORGAN CHASE & CO.', 'CAPITAL ONE FINANCIAL CORPORATION', 'WELLS FARGO & COMPANY'.\n  is_credit_bureau BOOLEAN  -- True for the three nationwide credit bureaus (Equifax, Experian, TransUnion).\n);\n\n-- dim_product: One row per product and sub-product, using CFPB's current (2023+) category names. Older names were mapped to these, so every year of data uses the same names.\nCREATE TABLE dim_product (\n  product_id INTEGER PRIMARY KEY,  -- Primary key.\n  product VARCHAR,  -- The product category. Values: 'Credit reporting or other personal consumer reports', 'Debt collection', 'Credit card', 'Checking or savings account', 'Mortgage', 'Money transfer, virtual currency, or money service', 'Student loan', 'Vehicle loan or lease', 'Payday loan, title loan, personal loan, or advance loan', 'Prepaid card', 'Debt or credit management'.\n  sub_product VARCHAR  -- The more specific product type. NULL when the consumer did not choose one. e.g. 'Credit reporting', 'Checking account', 'General-purpose credit card or charge card', 'Conventional home mortgage', 'Medical debt', 'Federal student loan servicing'.\n);\n\n-- dim_issue: One row per issue and sub-issue the consumer reported. Issues renamed by CFPB were mapped to their current names where there is a clear equivalent.\nCREATE TABLE dim_issue (\n  issue_id INTEGER PRIMARY KEY,  -- Primary key.\n  issue VARCHAR,  -- The problem the consumer reported. e.g. 'Incorrect information on your report', 'Improper use of your report', 'Problem with a company''s investigation into an existing problem', 'Attempts to collect debt not owed', 'Managing an account', 'Struggling to pay mortgage'.\n  sub_issue VARCHAR  -- A more specific description of the issue. NULL when there is none. e.g. 'Information belongs to someone else', 'Reporting company used your report improperly', 'Debt is not yours'.\n);\n\n-- dim_location: One row per US state, territory or military mail code.\nCREATE TABLE dim_location (\n  state_code VARCHAR PRIMARY KEY,  -- Two-letter code. Primary key; fct_complaints.state_code refers to it.\n  state_name VARCHAR,  -- Full name, e.g. 'California'.\n  location_type VARCHAR,  -- What kind of place the code is. Values: 'State', 'Federal district', 'Territory', 'Freely associated state', 'Military mail'.\n  region VARCHAR,  -- US Census region for the 50 states and DC; 'Territories' or 'Military' otherwise. Values: 'Northeast', 'Midwest', 'South', 'West', 'Territories', 'Military'.\n  division VARCHAR  -- US Census division, e.g. 'Pacific', 'New England'.\n);\n\n-- Metrics: use these exact SQL expressions for these measures.\n-- SELECT <expression> FROM fct_complaints [JOIN dimension tables] [WHERE ...] [GROUP BY ...]\n-- Rates are fractions between 0 and 1.\n-- complaint_count: How many complaints.\n--   count(*)\n-- timely_response_rate: Share of complaints the company answered within the CFPB's time limit.\n--   avg(case when timely_response then 1.0 else 0.0 end)\n-- untimely_response_count: Number of complaints the company did not answer on time.\n--   count(*) filter (where not timely_response)\n-- closed_complaint_count: Number of complaints the company has closed (any company_response starting with 'Closed').\n--   count(*) filter (where company_response like 'Closed%')\n-- in_progress_count: Number of complaints the company has not closed yet.\n--   count(*) filter (where company_response = 'In progress')\n-- monetary_relief_rate: Among closed complaints, the share closed with monetary relief (the consumer got money back).\n--   count(*) filter (where company_response = 'Closed with monetary relief') / nullif(count(*) filter (where company_response like 'Closed%'), 0)\n-- relief_rate: Among closed complaints, the share closed with any relief, monetary or non-monetary.\n--   count(*) filter (where company_response in ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief')) / nullif(count(*) filter (where company_response like 'Closed%'), 0)\n-- explanation_only_rate: Among closed complaints, the share closed with only an explanation (no relief).\n--   count(*) filter (where company_response = 'Closed with explanation') / nullif(count(*) filter (where company_response like 'Closed%'), 0)\n-- avg_days_to_company: Average number of days from the CFPB receiving a complaint to sending it to the company.\n--   avg(days_to_company)\n-- median_days_to_company: Median number of days from the CFPB receiving a complaint to sending it to the company.\n--   median(days_to_company)\n-- public_response_rate: Share of complaints where the company published a public statement about the complaint (not counting \"chooses not to provide a public response\").\n--   avg(case when company_public_response is not null and company_public_response not like '%chooses not to provide a public response%' then 1.0 else 0.0 end)\n-- web_submission_rate: Share of complaints submitted through the CFPB website.\n--   avg(case when submitted_via = 'Web' then 1.0 else 0.0 end)\n-- servicemember_complaint_count: Number of complaints from servicemembers, veterans or their families.\n--   count(*) filter (where is_servicemember)\n-- older_american_complaint_count: Number of complaints from consumers aged 62 or older.\n--   count(*) filter (where is_older_american)\n-- company_count: Number of distinct companies complained about.\n--   count(distinct company_id)\n\n-- Glossary:\n-- credit bureaus, credit reporting agencies, the big three: Equifax, Experian and TransUnion. Filter with dim_company.is_credit_bureau = true.\n-- when a complaint was filed / made / submitted / received; \"in 2024\"; \"per month\": Use fct_complaints.date_received, e.g. year(date_received) = 2024 or date_trunc('month', date_received).\n-- on time, timely, late, untimely: fct_complaints.timely_response (true = on time). See the timely_response_rate metric.\n-- closed, resolved: company_response LIKE 'Closed%'. 'In progress' means not closed yet.\n-- relief, refund, got money back: company_response = 'Closed with monetary relief' (money) or 'Closed with non-monetary relief' (e.g. a corrected report).\n-- rate, share, percentage, proportion: A fraction between 0 and 1 (multiply by 100 only if a percent is asked for). Use the matching metric when one exists.\n-- company names: Stored as the company's legal name, often upper case, e.g. 'JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION'. Match loosely with ILIKE, e.g. company_name ILIKE '%chase%'.\n-- product names (credit card complaints, mortgage complaints, ...): Use dim_product.product with one of its listed values. Old category names from before 2017 and 2023 were already mapped to these current names, so every year is covered.\n-- state, where the consumer lives: fct_complaints.state_code (two-letter code, e.g. 'TX'). Full names and Census regions are in dim_location."
+ },
+ "warnings": [],
+ "summary": {
+  "total": 100,
+  "passed": 64,
+  "accuracy": 0.64,
+  "valid_sql_rate": 0.95,
+  "by_category": {
+   "average": {
+    "passed": 3,
+    "total": 5,
+    "accuracy": 0.6
+   },
+   "boolean_text": {
+    "passed": 5,
+    "total": 10,
+    "accuracy": 0.5
+   },
+   "business_metric": {
+    "passed": 3,
+    "total": 4,
+    "accuracy": 0.75
+   },
+   "company_name": {
+    "passed": 10,
+    "total": 18,
+    "accuracy": 0.5555555555555556
+   },
+   "count": {
+    "passed": 33,
+    "total": 46,
+    "accuracy": 0.717391304347826
+   },
+   "date_math": {
+    "passed": 6,
+    "total": 6,
+    "accuracy": 1.0
+   },
+   "external_knowledge": {
+    "passed": 0,
+    "total": 2,
+    "accuracy": 0.0
+   },
+   "filter": {
+    "passed": 13,
+    "total": 24,
+    "accuracy": 0.5416666666666666
+   },
+   "group_by": {
+    "passed": 10,
+    "total": 17,
+    "accuracy": 0.5882352941176471
+   },
+   "location": {
+    "passed": 8,
+    "total": 15,
+    "accuracy": 0.5333333333333333
+   },
+   "missing_values": {
+    "passed": 5,
+    "total": 7,
+    "accuracy": 0.7142857142857143
+   },
+   "multi_value": {
+    "passed": 5,
+    "total": 7,
+    "accuracy": 0.7142857142857143
+   },
+   "ranking": {
+    "passed": 7,
+    "total": 12,
+    "accuracy": 0.5833333333333334
+   },
+   "rate": {
+    "passed": 8,
+    "total": 17,
+    "accuracy": 0.47058823529411764
+   },
+   "renamed_category": {
+    "passed": 10,
+    "total": 16,
+    "accuracy": 0.625
+   },
+   "time": {
+    "passed": 17,
+    "total": 34,
+    "accuracy": 0.5
+   }
+  },
+  "by_error_type": {
+   "wrong_result": 31,
+   "execution_error": 3,
+   "unknown_column": 2
+  },
+  "repair": {
+   "tried": 20,
+   "ran": 15,
+   "passed": 9
+  },
+  "mean_seconds": 10.81727,
+  "median_seconds": 8.32,
+  "mean_llm_seconds": 10.322170000000002,
+  "mean_prompt_chars": 10872.8,
+  "mean_prompt_tokens": 3037.45,
+  "mean_reply_tokens": 65.93
+ },
+ "results": [
+  {
+   "id": "q001",
+   "question": "How many complaints are in the database?",
+   "categories": [
+    "count"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT complaint_count FROM (\n  SELECT count(*) AS complaint_count\n  FROM fct_complaints\n) AS subquery",
+   "reply": "```sql\nSELECT complaint_count FROM (\n  SELECT count(*) AS complaint_count\n  FROM fct_complaints\n) AS subquery;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "complaint_count"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     19028339
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10830,
+   "prompt_tokens": 2495,
+   "reply_tokens": 31,
+   "llm_seconds": 43.481,
+   "sql_seconds": 0.237,
+   "total_seconds": 43.994,
+   "attempts": []
+  },
+  {
+   "id": "q002",
+   "question": "How many different companies have received at least one complaint?",
+   "categories": [
+    "count",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(DISTINCT company_id) FROM fct_complaints",
+   "reply": "```sql\nSELECT COUNT(DISTINCT company_id) FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count(DISTINCT company_id)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     8211
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10856,
+   "prompt_tokens": 2498,
+   "reply_tokens": 20,
+   "llm_seconds": 3.88,
+   "sql_seconds": 0.246,
+   "total_seconds": 4.37,
+   "attempts": []
+  },
+  {
+   "id": "q003",
+   "question": "How many complaints were submitted by phone?",
+   "categories": [
+    "count",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE submitted_via = 'Phone'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE submitted_via = 'Phone';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     222307
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10834,
+   "prompt_tokens": 2495,
+   "reply_tokens": 23,
+   "llm_seconds": 4.031,
+   "sql_seconds": 0.167,
+   "total_seconds": 4.446,
+   "attempts": []
+  },
+  {
+   "id": "q004",
+   "question": "How many complaints were received in 2020?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2020-01-01' AND date_received < '2021-01-01'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2020-01-01' AND date_received < '2021-01-01';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     444212
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10832,
+   "prompt_tokens": 2497,
+   "reply_tokens": 40,
+   "llm_seconds": 5.857,
+   "sql_seconds": 0.163,
+   "total_seconds": 6.276,
+   "attempts": []
+  },
+  {
+   "id": "q005",
+   "question": "How many complaints were received in March 2024?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2024-03-01' AND date_received < '2024-04-01'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2024-03-01' AND date_received < '2024-04-01';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     177815
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10838,
+   "prompt_tokens": 2498,
+   "reply_tokens": 40,
+   "llm_seconds": 5.819,
+   "sql_seconds": 0.148,
+   "total_seconds": 6.221,
+   "attempts": []
+  },
+  {
+   "id": "q006",
+   "question": "How many complaints are still in progress, meaning the company has not closed them yet?",
+   "categories": [
+    "count",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT count(*) \nFROM fct_complaints \nWHERE company_response = 'In progress'",
+   "reply": "```sql\nSELECT count(*) \nFROM fct_complaints \nWHERE company_response = 'In progress';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     633908
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10877,
+   "prompt_tokens": 2504,
+   "reply_tokens": 24,
+   "llm_seconds": 5.18,
+   "sql_seconds": 0.171,
+   "total_seconds": 5.607,
+   "attempts": []
+  },
+  {
+   "id": "q007",
+   "question": "How many complaints did companies not respond to on time?",
+   "categories": [
+    "count",
+    "boolean_text"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT count(*) FROM fct_complaints WHERE not timely_response",
+   "reply": "SELECT count(*) FROM fct_complaints WHERE not timely_response",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     113609
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10847,
+   "prompt_tokens": 2498,
+   "reply_tokens": 14,
+   "llm_seconds": 3.596,
+   "sql_seconds": 0.187,
+   "total_seconds": 4.069,
+   "attempts": []
+  },
+  {
+   "id": "q008",
+   "question": "How many complaints came from Texas?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE state_code = 'TX'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE state_code = 'TX'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     2655859
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10826,
+   "prompt_tokens": 2494,
+   "reply_tokens": 17,
+   "llm_seconds": 3.496,
+   "sql_seconds": 0.254,
+   "total_seconds": 4.038,
+   "attempts": []
+  },
+  {
+   "id": "q009",
+   "question": "How many complaints have no state recorded?",
+   "categories": [
+    "count",
+    "missing_values",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE state_code IS NULL",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE state_code IS NULL",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     63721
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10833,
+   "prompt_tokens": 2495,
+   "reply_tokens": 15,
+   "llm_seconds": 3.265,
+   "sql_seconds": 0.153,
+   "total_seconds": 3.736,
+   "attempts": []
+  },
+  {
+   "id": "q010",
+   "question": "How many complaints were filed against Equifax?",
+   "categories": [
+    "count",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_company.company_name ILIKE '%Equifax%' AND dim_company.is_credit_bureau = TRUE",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_company.company_name ILIKE '%Equifax%' AND dim_company.is_credit_bureau = TRUE;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     5057285
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10837,
+   "prompt_tokens": 2496,
+   "reply_tokens": 54,
+   "llm_seconds": 7.685,
+   "sql_seconds": 0.178,
+   "total_seconds": 8.144,
+   "attempts": []
+  },
+  {
+   "id": "q011",
+   "question": "How many complaints came from servicemembers, including veterans and military families?",
+   "categories": [
+    "count",
+    "multi_value"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE is_servicemember = TRUE",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE is_servicemember = TRUE;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     589525
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10877,
+   "prompt_tokens": 2502,
+   "reply_tokens": 25,
+   "llm_seconds": 4.54,
+   "sql_seconds": 0.161,
+   "total_seconds": 4.968,
+   "attempts": []
+  },
+  {
+   "id": "q012",
+   "question": "How many complaints came from older Americans (age 62 or older)?",
+   "categories": [
+    "count",
+    "multi_value"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     304510
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10854,
+   "prompt_tokens": 2501,
+   "reply_tokens": 18,
+   "llm_seconds": 3.584,
+   "sql_seconds": 0.155,
+   "total_seconds": 4.014,
+   "attempts": []
+  },
+  {
+   "id": "q013",
+   "question": "How many complaints came from people who are both older Americans and servicemembers?",
+   "categories": [
+    "count",
+    "multi_value"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE AND is_servicemember = TRUE",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE AND is_servicemember = TRUE;",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     60414
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10875,
+   "prompt_tokens": 2503,
+   "reply_tokens": 27,
+   "llm_seconds": 4.691,
+   "sql_seconds": 0.16,
+   "total_seconds": 5.129,
+   "attempts": []
+  },
+  {
+   "id": "q014",
+   "question": "How many complaints have no sub-issue?",
+   "categories": [
+    "count",
+    "missing_values"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM dim_issue WHERE sub_issue IS NULL",
+   "reply": "SELECT COUNT(*) FROM dim_issue WHERE sub_issue IS NULL",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     101
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10828,
+   "prompt_tokens": 2495,
+   "reply_tokens": 12,
+   "llm_seconds": 2.792,
+   "sql_seconds": 0.146,
+   "total_seconds": 3.207,
+   "attempts": []
+  },
+  {
+   "id": "q015",
+   "question": "How many complaints were sent to the company on the same day the CFPB received them?",
+   "categories": [
+    "count",
+    "date_math"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE days_to_company = 0",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE days_to_company = 0",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     17894945
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10874,
+   "prompt_tokens": 2506,
+   "reply_tokens": 17,
+   "llm_seconds": 3.921,
+   "sql_seconds": 0.179,
+   "total_seconds": 4.371,
+   "attempts": []
+  },
+  {
+   "id": "q016",
+   "question": "How many complaints have a sent-to-company date that is earlier than the date the CFPB received them?",
+   "categories": [
+    "count",
+    "date_math"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE date_sent_to_company < date_received",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE date_sent_to_company < date_received",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     7050
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10891,
+   "prompt_tokens": 2509,
+   "reply_tokens": 18,
+   "llm_seconds": 4.18,
+   "sql_seconds": 0.177,
+   "total_seconds": 4.646,
+   "attempts": []
+  },
+  {
+   "id": "q017",
+   "question": "How many complaints have a ZIP code that was completely masked for privacy (shown as XXXXX)?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE zip_code IS NULL",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE zip_code IS NULL",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1272606
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10882,
+   "prompt_tokens": 2506,
+   "reply_tokens": 15,
+   "llm_seconds": 3.517,
+   "sql_seconds": 0.235,
+   "total_seconds": 4.022,
+   "attempts": []
+  },
+  {
+   "id": "q018",
+   "question": "How many complaints show only the first three digits of the ZIP code, with the last two masked?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE zip3 IS NOT NULL AND zip3 = LEFT(zip_code, 3)",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE zip3 IS NOT NULL AND zip3 = LEFT(zip_code, 3)",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     17755733
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10885,
+   "prompt_tokens": 2507,
+   "reply_tokens": 27,
+   "llm_seconds": 5.056,
+   "sql_seconds": 0.351,
+   "total_seconds": 5.685,
+   "attempts": []
+  },
+  {
+   "id": "q019",
+   "question": "How many complaints came from Puerto Rico?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE dim_location.state_code = 'PR'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE dim_location.state_code = 'PR';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     70468
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10832,
+   "prompt_tokens": 2495,
+   "reply_tokens": 42,
+   "llm_seconds": 5.985,
+   "sql_seconds": 0.172,
+   "total_seconds": 6.466,
+   "attempts": []
+  },
+  {
+   "id": "q020",
+   "question": "How many complaints came from the U.S. Minor Outlying Islands?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE state_code = 'PU'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE state_code = 'PU'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10852,
+   "prompt_tokens": 2501,
+   "reply_tokens": 17,
+   "llm_seconds": 3.586,
+   "sql_seconds": 0.16,
+   "total_seconds": 4.023,
+   "attempts": []
+  },
+  {
+   "id": "q021",
+   "question": "How many complaints came from military mail addresses (the AA, AE and AP codes)?",
+   "categories": [
+    "count",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE state_code IN ('AA', 'AE', 'AP')",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE state_code IN ('AA', 'AE', 'AP')",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     4465
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10870,
+   "prompt_tokens": 2504,
+   "reply_tokens": 23,
+   "llm_seconds": 4.344,
+   "sql_seconds": 0.187,
+   "total_seconds": 4.803,
+   "attempts": []
+  },
+  {
+   "id": "q022",
+   "question": "How many complaints were closed with monetary relief?",
+   "categories": [
+    "count",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE company_response = 'Closed with monetary relief'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE company_response = 'Closed with monetary relief';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     224935
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10843,
+   "prompt_tokens": 2496,
+   "reply_tokens": 26,
+   "llm_seconds": 4.288,
+   "sql_seconds": 0.154,
+   "total_seconds": 4.71,
+   "attempts": []
+  },
+  {
+   "id": "q023",
+   "question": "How many mortgage complaints were received in 2025?",
+   "categories": [
+    "count",
+    "filter",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01' AND product_id IN (SELECT product_id FROM dim_product WHERE product = 'Mortgage')",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01' AND product_id IN (SELECT product_id FROM dim_product WHERE product = 'Mortgage');\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     24697
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10841,
+   "prompt_tokens": 2498,
+   "reply_tokens": 59,
+   "llm_seconds": 8.049,
+   "sql_seconds": 0.175,
+   "total_seconds": 8.496,
+   "attempts": []
+  },
+  {
+   "id": "q024",
+   "question": "How many debt collection complaints are there?",
+   "categories": [
+    "count",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_product.product = 'Debt collection'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_product.product = 'Debt collection';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1232896
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10836,
+   "prompt_tokens": 5131,
+   "reply_tokens": 85,
+   "llm_seconds": 12.872,
+   "sql_seconds": 0.316,
+   "total_seconds": 13.457,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product \nWHERE dim_product.product = 'Debt collection';\n```",
+     "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product \nWHERE dim_product.product = 'Debt collection'",
+     "error_type": "execution_error",
+     "error": "Conversion Error: Could not convert string 'Debt collection' to INT32 when casting from source column product\n\nLINE 3: JOIN dim_product ON fct_complaints.product_id = dim_product.product \n                                                        ^^^^^^^^^^^^^^^^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q025",
+   "question": "How many complaints did Wells Fargo receive in 2024?",
+   "categories": [
+    "count",
+    "company_name",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE fct_complaints.date_received >= '2024-01-01' AND fct_complaints.date_received < '2025-01-01' AND dim_company.company_name ILIKE '%Wells Fargo%' AND dim_product.product = 'Credit reporting or other personal consumer reports'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE fct_complaints.date_received >= '2024-01-01' AND fct_complaints.date_received < '2025-01-01' AND dim_company.company_name ILIKE '%Wells Fargo%' AND dim_product.product = 'Credit reporting or other personal consumer reports';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     2588
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10842,
+   "prompt_tokens": 2499,
+   "reply_tokens": 127,
+   "llm_seconds": 15.316,
+   "sql_seconds": 0.177,
+   "total_seconds": 15.766,
+   "attempts": []
+  },
+  {
+   "id": "q026",
+   "question": "In how many complaints did the company publicly state that it acted appropriately as authorized by contract or law?",
+   "categories": [
+    "count",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE company_public_response = 'Company believes it acted appropriately as authorized by contract or law'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE company_public_response = 'Company believes it acted appropriately as authorized by contract or law'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     246045
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10905,
+   "prompt_tokens": 2507,
+   "reply_tokens": 28,
+   "llm_seconds": 5.262,
+   "sql_seconds": 0.183,
+   "total_seconds": 5.714,
+   "attempts": []
+  },
+  {
+   "id": "q027",
+   "question": "How many complaints have no company public response at all?",
+   "categories": [
+    "count",
+    "missing_values"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE company_public_response IS NULL",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE company_public_response IS NULL",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     8522279
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10849,
+   "prompt_tokens": 2498,
+   "reply_tokens": 16,
+   "llm_seconds": 3.499,
+   "sql_seconds": 0.166,
+   "total_seconds": 3.933,
+   "attempts": []
+  },
+  {
+   "id": "q028",
+   "question": "How many student loan complaints were received in 2022?",
+   "categories": [
+    "count",
+    "filter",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2022-01-01' AND date_received < '2023-01-01' AND product_id IN (SELECT product_id FROM dim_product WHERE product = 'Student loan')",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2022-01-01' AND date_received < '2023-01-01' AND product_id IN (SELECT product_id FROM dim_product WHERE product = 'Student loan')",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     7952
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10845,
+   "prompt_tokens": 5153,
+   "reply_tokens": 104,
+   "llm_seconds": 15.061,
+   "sql_seconds": 0.296,
+   "total_seconds": 15.631,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2022-01-01' AND date_received < '2023-01-01' AND product_id = (SELECT product_id FROM dim_product WHERE product = 'Student loan')",
+     "sql": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2022-01-01' AND date_received < '2023-01-01' AND product_id = (SELECT product_id FROM dim_product WHERE product = 'Student loan')",
+     "error_type": "execution_error",
+     "error": "Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to previous behavior of returning a random row."
+    }
+   ]
+  },
+  {
+   "id": "q029",
+   "question": "How many complaints were submitted through each channel (web, phone, mail and so on)?",
+   "categories": [
+    "group_by"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  submitted_via,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY submitted_via",
+   "reply": "```sql\nSELECT \n  submitted_via,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY submitted_via;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "submitted_via",
+    "complaint_count"
+   ],
+   "row_count": 6,
+   "rows_head": [
+    [
+     "Phone",
+     222307
+    ],
+    [
+     "Email",
+     423
+    ],
+    [
+     "Referral",
+     280765
+    ],
+    [
+     "Fax",
+     25644
+    ],
+    [
+     "Postal mail",
+     111195
+    ]
+   ],
+   "expected_row_count": 6,
+   "prompt_chars": 10875,
+   "prompt_tokens": 2505,
+   "reply_tokens": 30,
+   "llm_seconds": 5.297,
+   "sql_seconds": 0.169,
+   "total_seconds": 5.738,
+   "attempts": []
+  },
+  {
+   "id": "q030",
+   "question": "How many complaints were received each year? Return the year and the count.",
+   "categories": [
+    "group_by",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "complaint_count"
+   ],
+   "row_count": 16,
+   "rows_head": [
+    [
+     2011,
+     2536
+    ],
+    [
+     2012,
+     72368
+    ],
+    [
+     2013,
+     108214
+    ],
+    [
+     2014,
+     152908
+    ],
+    [
+     2015,
+     168272
+    ]
+   ],
+   "expected_row_count": 16,
+   "prompt_chars": 10865,
+   "prompt_tokens": 2502,
+   "reply_tokens": 47,
+   "llm_seconds": 6.741,
+   "sql_seconds": 0.183,
+   "total_seconds": 7.201,
+   "attempts": []
+  },
+  {
+   "id": "q031",
+   "question": "How many complaints got each type of company response?",
+   "categories": [
+    "group_by",
+    "missing_values"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  company_response,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY company_response",
+   "reply": "```sql\nSELECT \n  company_response,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nGROUP BY company_response;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_response",
+    "complaint_count"
+   ],
+   "row_count": 9,
+   "rows_head": [
+    [
+     "Closed with explanation",
+     11748826
+    ],
+    [
+     "Closed with relief",
+     5304
+    ],
+    [
+     "In progress",
+     633908
+    ],
+    [
+     "Closed",
+     17611
+    ],
+    [
+     "Closed with non-monetary relief",
+     6343765
+    ]
+   ],
+   "expected_row_count": 9,
+   "prompt_chars": 10844,
+   "prompt_tokens": 2497,
+   "reply_tokens": 30,
+   "llm_seconds": 4.847,
+   "sql_seconds": 0.194,
+   "total_seconds": 5.318,
+   "attempts": []
+  },
+  {
+   "id": "q032",
+   "question": "How many complaints were received in each month of 2025? Return the month number (1-12) and the count.",
+   "categories": [
+    "group_by",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(MONTH FROM date_received) AS month,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY EXTRACT(MONTH FROM date_received)\nORDER BY month",
+   "reply": "```sql\nSELECT \n  EXTRACT(MONTH FROM date_received) AS month,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY EXTRACT(MONTH FROM date_received)\nORDER BY month;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "month",
+    "complaint_count"
+   ],
+   "row_count": 12,
+   "rows_head": [
+    [
+     1,
+     475783
+    ],
+    [
+     2,
+     335236
+    ],
+    [
+     3,
+     396973
+    ],
+    [
+     4,
+     406099
+    ],
+    [
+     5,
+     415181
+    ]
+   ],
+   "expected_row_count": 12,
+   "prompt_chars": 10892,
+   "prompt_tokens": 2513,
+   "reply_tokens": 73,
+   "llm_seconds": 10.596,
+   "sql_seconds": 0.15,
+   "total_seconds": 11.064,
+   "attempts": []
+  },
+  {
+   "id": "q033",
+   "question": "For each year, how many complaints were submitted by fax? Return the year and the count.",
+   "categories": [
+    "group_by",
+    "time",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS fax_complaints\nFROM fct_complaints\nWHERE submitted_via = 'Fax'\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS fax_complaints\nFROM fct_complaints\nWHERE submitted_via = 'Fax'\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "fax_complaints"
+   ],
+   "row_count": 11,
+   "rows_head": [
+    [
+     2011,
+     10
+    ],
+    [
+     2012,
+     959
+    ],
+    [
+     2013,
+     2068
+    ],
+    [
+     2014,
+     2317
+    ],
+    [
+     2015,
+     2140
+    ]
+   ],
+   "expected_row_count": 11,
+   "prompt_chars": 10878,
+   "prompt_tokens": 2506,
+   "reply_tokens": 56,
+   "llm_seconds": 8.26,
+   "sql_seconds": 0.161,
+   "total_seconds": 8.691,
+   "attempts": []
+  },
+  {
+   "id": "q034",
+   "question": "How many complaints came from each US Census region (Northeast, Midwest, South and West)? Count only the 50 states and DC.",
+   "categories": [
+    "group_by",
+    "location",
+    "external_knowledge"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT region, count(*) FROM dim_location WHERE location_type IN ('State', 'Federal district') AND region IN ('Northeast', 'Midwest', 'South', 'West') GROUP BY region",
+   "reply": "SELECT region, count(*) FROM dim_location WHERE location_type IN ('State', 'Federal district') AND region IN ('Northeast', 'Midwest', 'South', 'West') GROUP BY region",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "region",
+    "count_star()"
+   ],
+   "row_count": 4,
+   "rows_head": [
+    [
+     "West",
+     13
+    ],
+    [
+     "South",
+     17
+    ],
+    [
+     "Midwest",
+     12
+    ],
+    [
+     "Northeast",
+     9
+    ]
+   ],
+   "expected_row_count": 4,
+   "prompt_chars": 10912,
+   "prompt_tokens": 2515,
+   "reply_tokens": 40,
+   "llm_seconds": 6.946,
+   "sql_seconds": 0.148,
+   "total_seconds": 7.369,
+   "attempts": []
+  },
+  {
+   "id": "q035",
+   "question": "How many complaints came from each West Coast state (California, Oregon and Washington)? Return the two-letter state code and the count.",
+   "categories": [
+    "group_by",
+    "location"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "row count: expected 3, got more",
+   "sql": "SELECT \n  fct_complaints.state_code, \n  COUNT(fct_complaints.state_code) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_location ON fct_complaints.state_code = dim_location.state_code\nWHERE \n  dim_location.region = 'West'\nGROUP BY \n  fct_complaints.state_code",
+   "reply": "```sql\nSELECT \n  fct_complaints.state_code, \n  COUNT(fct_complaints.state_code) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_location ON fct_complaints.state_code = dim_location.state_code\nWHERE \n  dim_location.region = 'West'\nGROUP BY \n  fct_complaints.state_code;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "state_code",
+    "complaint_count"
+   ],
+   "row_count": 3,
+   "rows_head": [
+    [
+     "MT",
+     10466
+    ],
+    [
+     "WY",
+     6324
+    ],
+    [
+     "AZ",
+     307569
+    ]
+   ],
+   "expected_row_count": 3,
+   "prompt_chars": 10926,
+   "prompt_tokens": 2513,
+   "reply_tokens": 81,
+   "llm_seconds": 11.003,
+   "sql_seconds": 0.184,
+   "total_seconds": 11.463,
+   "attempts": []
+  },
+  {
+   "id": "q036",
+   "question": "How many complaints did Experian receive each year? Return the year and the count.",
+   "categories": [
+    "group_by",
+    "time",
+    "company_name"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id\nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_company.is_credit_bureau = TRUE\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM fct_complaints\nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id\nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_company.is_credit_bureau = TRUE\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "complaint_count"
+   ],
+   "row_count": 15,
+   "rows_head": [
+    [
+     2012,
+     1811
+    ],
+    [
+     2013,
+     13610
+    ],
+    [
+     2014,
+     28246
+    ],
+    [
+     2015,
+     32991
+    ],
+    [
+     2016,
+     42905
+    ]
+   ],
+   "expected_row_count": 15,
+   "prompt_chars": 10872,
+   "prompt_tokens": 2505,
+   "reply_tokens": 91,
+   "llm_seconds": 11.775,
+   "sql_seconds": 0.231,
+   "total_seconds": 12.281,
+   "attempts": []
+  },
+  {
+   "id": "q037",
+   "question": "How many mortgage complaints of each mortgage type were received in 2025?",
+   "categories": [
+    "group_by",
+    "filter",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "row count: expected 8, got more",
+   "sql": "SELECT \n  d.product, \n  d.sub_product, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_product d ON fc.product_id = d.product_id\nWHERE \n  fc.date_received >= '2025-01-01' AND fc.date_received < '2026-01-01'\nGROUP BY \n  d.product, d.sub_product",
+   "reply": "```sql\nSELECT \n  d.product, \n  d.sub_product, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_product d ON fc.product_id = d.product_id\nWHERE \n  fc.date_received >= '2025-01-01' AND fc.date_received < '2026-01-01'\nGROUP BY \n  d.product, d.sub_product;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "product",
+    "sub_product",
+    "complaint_count"
+   ],
+   "row_count": 8,
+   "rows_head": [
+    [
+     "Payday loan, title loan, personal loan, or advance loan",
+     "Payday loan",
+     2277
+    ],
+    [
+     "Debt collection",
+     "Credit card debt",
+     38635
+    ],
+    [
+     "Credit card",
+     "General-purpose credit card or charge card",
+     80545
+    ],
+    [
+     "Debt collection",
+     "Mortgage debt",
+     718
+    ],
+    [
+     "Money transfer, virtual currency, or money service",
+     "International money transfer",
+     2387
+    ]
+   ],
+   "expected_row_count": 8,
+   "prompt_chars": 10863,
+   "prompt_tokens": 2502,
+   "reply_tokens": 88,
+   "llm_seconds": 11.33,
+   "sql_seconds": 0.201,
+   "total_seconds": 11.8,
+   "attempts": []
+  },
+  {
+   "id": "q038",
+   "question": "How many complaints were received about each product in 2025?",
+   "categories": [
+    "group_by",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  d.product, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_product d ON fc.product_id = d.product_id\nWHERE \n  YEAR(fc.date_received) = 2025\nGROUP BY \n  d.product",
+   "reply": "```sql\nSELECT \n  d.product, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_product d ON fc.product_id = d.product_id\nWHERE \n  YEAR(fc.date_received) = 2025\nGROUP BY \n  d.product;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "product",
+    "complaint_count"
+   ],
+   "row_count": 11,
+   "rows_head": [
+    [
+     "Student loan",
+     21281
+    ],
+    [
+     "Credit card",
+     89978
+    ],
+    [
+     "Credit reporting or other personal consumer reports",
+     4810291
+    ],
+    [
+     "Checking or savings account",
+     84195
+    ],
+    [
+     "Vehicle loan or lease",
+     20768
+    ]
+   ],
+   "expected_row_count": 11,
+   "prompt_chars": 10851,
+   "prompt_tokens": 2500,
+   "reply_tokens": 63,
+   "llm_seconds": 8.493,
+   "sql_seconds": 0.172,
+   "total_seconds": 8.934,
+   "attempts": []
+  },
+  {
+   "id": "q039",
+   "question": "How many complaints from servicemembers were received in each year from 2020 to 2025? Return the year and the count.",
+   "categories": [
+    "group_by",
+    "multi_value",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "row count: expected 6, got more",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS servicemember_complaint_count\nFROM \n  fct_complaints\nWHERE \n  is_servicemember = TRUE\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS servicemember_complaint_count\nFROM \n  fct_complaints\nWHERE \n  is_servicemember = TRUE\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "servicemember_complaint_count"
+   ],
+   "row_count": 6,
+   "rows_head": [
+    [
+     2011,
+     121
+    ],
+    [
+     2012,
+     2815
+    ],
+    [
+     2013,
+     5613
+    ],
+    [
+     2014,
+     9988
+    ],
+    [
+     2015,
+     11452
+    ]
+   ],
+   "expected_row_count": 6,
+   "prompt_chars": 10906,
+   "prompt_tokens": 2515,
+   "reply_tokens": 68,
+   "llm_seconds": 9.782,
+   "sql_seconds": 0.168,
+   "total_seconds": 10.22,
+   "attempts": []
+  },
+  {
+   "id": "q040",
+   "question": "How many complaints did each of the three nationwide credit bureaus (Equifax, Experian and TransUnion) receive in 2025?",
+   "categories": [
+    "group_by",
+    "company_name",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  dc.company_name, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints dcp\n  JOIN dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dc.is_credit_bureau = TRUE AND \n  EXTRACT(YEAR FROM dcp.date_received) = 2025\nGROUP BY \n  dc.company_name",
+   "reply": "```sql\nSELECT \n  dc.company_name, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints dcp\n  JOIN dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dc.is_credit_bureau = TRUE AND \n  EXTRACT(YEAR FROM dcp.date_received) = 2025\nGROUP BY \n  dc.company_name;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "complaint_count"
+   ],
+   "row_count": 3,
+   "rows_head": [
+    [
+     "TRANSUNION INTERMEDIATE HOLDINGS, INC.",
+     1601849
+    ],
+    [
+     "Experian Information Solutions Inc.",
+     1388821
+    ],
+    [
+     "EQUIFAX, INC.",
+     1680537
+    ]
+   ],
+   "expected_row_count": 3,
+   "prompt_chars": 10909,
+   "prompt_tokens": 5177,
+   "reply_tokens": 166,
+   "llm_seconds": 23.956,
+   "sql_seconds": 0.591,
+   "total_seconds": 24.814,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  dcp.company_name, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints dcp\n  JOIN dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dc.is_credit_bureau = TRUE AND \n  EXTRACT(YEAR FROM dcp.date_received) = 2025\nGROUP BY \n  dcp.company_name;\n```",
+     "sql": "SELECT \n  dcp.company_name, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints dcp\n  JOIN dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dc.is_credit_bureau = TRUE AND \n  EXTRACT(YEAR FROM dcp.date_received) = 2025\nGROUP BY \n  dcp.company_name",
+     "error_type": "unknown_column",
+     "error": "unknown column: Unknown column: company_name"
+    }
+   ]
+  },
+  {
+   "id": "q041",
+   "question": "Which 5 companies received the most complaints? Return each company and its number of complaints.",
+   "categories": [
+    "ranking",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  dco.company_name, \n  COUNT(fcc.complaint_id) AS complaint_count\nFROM \n  fct_complaints fcc\nJOIN \n  dim_company dco ON fcc.company_id = dco.company_id\nGROUP BY \n  dco.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 5",
+   "reply": "```sql\nSELECT \n  dco.company_name, \n  COUNT(fcc.complaint_id) AS complaint_count\nFROM \n  fct_complaints fcc\nJOIN \n  dim_company dco ON fcc.company_id = dco.company_id\nGROUP BY \n  dco.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 5;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "complaint_count"
+   ],
+   "row_count": 5,
+   "rows_head": [
+    [
+     "TRANSUNION INTERMEDIATE HOLDINGS, INC.",
+     5266537
+    ],
+    [
+     "EQUIFAX, INC.",
+     5057285
+    ],
+    [
+     "Experian Information Solutions Inc.",
+     4699861
+    ],
+    [
+     "BANK OF AMERICA, NATIONAL ASSOCIATION",
+     190295
+    ],
+    [
+     "JPMORGAN CHASE & CO.",
+     179766
+    ]
+   ],
+   "expected_row_count": 5,
+   "prompt_chars": 10887,
+   "prompt_tokens": 2505,
+   "reply_tokens": 76,
+   "llm_seconds": 10.279,
+   "sql_seconds": 0.211,
+   "total_seconds": 10.759,
+   "attempts": []
+  },
+  {
+   "id": "q042",
+   "question": "Which 10 states had the most complaints? Return the two-letter state code and the count.",
+   "categories": [
+    "ranking",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  state_code, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nGROUP BY \n  state_code\nORDER BY \n  complaint_count DESC\nLIMIT 10",
+   "reply": "```sql\nSELECT \n  state_code, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nGROUP BY \n  state_code\nORDER BY \n  complaint_count DESC\nLIMIT 10;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "state_code",
+    "complaint_count"
+   ],
+   "row_count": 10,
+   "rows_head": [
+    [
+     "TX",
+     2655859
+    ],
+    [
+     "FL",
+     2612873
+    ],
+    [
+     "CA",
+     1871609
+    ],
+    [
+     "GA",
+     1398631
+    ],
+    [
+     "NY",
+     1088283
+    ]
+   ],
+   "expected_row_count": 10,
+   "prompt_chars": 10878,
+   "prompt_tokens": 2506,
+   "reply_tokens": 47,
+   "llm_seconds": 7.207,
+   "sql_seconds": 0.163,
+   "total_seconds": 7.643,
+   "attempts": []
+  },
+  {
+   "id": "q043",
+   "question": "Which company received the most debt collection complaints, and how many?",
+   "categories": [
+    "ranking",
+    "filter",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  dc.company_name, \n  COUNT(*) as debt_collection_complaints\nFROM \n  fct_complaints dcp\nJOIN \n  dim_product dp ON dcp.product_id = dp.product_id\nJOIN \n  dim_issue di ON dcp.issue_id = di.issue_id\nJOIN \n  dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dp.product = 'Debt collection'\nGROUP BY \n  dc.company_name\nORDER BY \n  debt_collection_complaints DESC\nLIMIT 1",
+   "reply": "```sql\nSELECT \n  dc.company_name, \n  COUNT(*) as debt_collection_complaints\nFROM \n  fct_complaints dcp\nJOIN \n  dim_product dp ON dcp.product_id = dp.product_id\nJOIN \n  dim_issue di ON dcp.issue_id = di.issue_id\nJOIN \n  dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dp.product = 'Debt collection'\nGROUP BY \n  dc.company_name\nORDER BY \n  debt_collection_complaints DESC\nLIMIT 1;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "debt_collection_complaints"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "TRANSUNION INTERMEDIATE HOLDINGS, INC.",
+     58062
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10863,
+   "prompt_tokens": 5178,
+   "reply_tokens": 233,
+   "llm_seconds": 39.532,
+   "sql_seconds": 0.584,
+   "total_seconds": 40.393,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  dcp.company_name, \n  COUNT(*) as debt_collection_complaints\nFROM \n  fct_complaints dcp\nJOIN \n  dim_product dp ON dcp.product_id = dp.product_id\nJOIN \n  dim_issue di ON dcp.issue_id = di.issue_id\nJOIN \n  dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dp.product = 'Debt collection'\nGROUP BY \n  dc.company_name\nORDER BY \n  debt_collection_complaints DESC\nLIMIT 1;\n```",
+     "sql": "SELECT \n  dcp.company_name, \n  COUNT(*) as debt_collection_complaints\nFROM \n  fct_complaints dcp\nJOIN \n  dim_product dp ON dcp.product_id = dp.product_id\nJOIN \n  dim_issue di ON dcp.issue_id = di.issue_id\nJOIN \n  dim_company dc ON dcp.company_id = dc.company_id\nWHERE \n  dp.product = 'Debt collection'\nGROUP BY \n  dc.company_name\nORDER BY \n  debt_collection_complaints DESC\nLIMIT 1",
+     "error_type": "unknown_column",
+     "error": "unknown column: Unknown column: company_name"
+    }
+   ]
+  },
+  {
+   "id": "q044",
+   "question": "What were the 5 most common issues in complaints received in 2025, and how many complaints did each have?",
+   "categories": [
+    "ranking",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  di.issue, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_issue di ON fct_complaints.issue_id = di.issue_id\nWHERE \n  date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY \n  di.issue\nORDER BY \n  complaint_count DESC\nLIMIT 5",
+   "reply": "```sql\nSELECT \n  di.issue, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_issue di ON fct_complaints.issue_id = di.issue_id\nWHERE \n  date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY \n  di.issue\nORDER BY \n  complaint_count DESC\nLIMIT 5;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "issue",
+    "complaint_count"
+   ],
+   "row_count": 5,
+   "rows_head": [
+    [
+     "Incorrect information on your report",
+     2834674
+    ],
+    [
+     "Improper use of your report",
+     1101571
+    ],
+    [
+     "Problem with a company's investigation into an existing problem",
+     869956
+    ],
+    [
+     "Attempts to collect debt not owed",
+     115682
+    ],
+    [
+     "Written notification about debt",
+     64049
+    ]
+   ],
+   "expected_row_count": 5,
+   "prompt_chars": 10895,
+   "prompt_tokens": 5174,
+   "reply_tokens": 165,
+   "llm_seconds": 24.744,
+   "sql_seconds": 0.327,
+   "total_seconds": 25.411,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  i.issue, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nWHERE \n  date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY \n  i.issue\nORDER BY \n  complaint_count DESC\nLIMIT 5;\n```",
+     "sql": "SELECT \n  i.issue, \n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nWHERE \n  date_received >= '2025-01-01' AND date_received < '2026-01-01'\nGROUP BY \n  i.issue\nORDER BY \n  complaint_count DESC\nLIMIT 5",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'issue' could not be resolved for table: 'i'. Line: 2, Col: 9"
+    }
+   ]
+  },
+  {
+   "id": "q045",
+   "question": "Which year had the most complaints, and how many?",
+   "categories": [
+    "ranking",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  complaint_count DESC\nLIMIT 1",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  complaint_count DESC\nLIMIT 1;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "complaint_count"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     2026,
+     6345991
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10839,
+   "prompt_tokens": 2498,
+   "reply_tokens": 59,
+   "llm_seconds": 10.267,
+   "sql_seconds": 0.224,
+   "total_seconds": 10.767,
+   "attempts": []
+  },
+  {
+   "id": "q046",
+   "question": "Which 3 companies had the most mortgage complaints in 2024? Return each company and its count.",
+   "categories": [
+    "ranking",
+    "filter",
+    "time",
+    "company_name"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  dco.company_name, \n  COUNT(fcc.complaint_id) AS complaint_count\nFROM \n  fct_complaints fcc\nJOIN \n  dim_product dp ON fcc.product_id = dp.product_id\nJOIN \n  dim_company dco ON fcc.company_id = dco.company_id\nWHERE \n  dp.product = 'Mortgage'\n  AND fcc.date_received >= '2024-01-01'\nGROUP BY \n  dco.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 3",
+   "reply": "```sql\nSELECT \n  dco.company_name, \n  COUNT(fcc.complaint_id) AS complaint_count\nFROM \n  fct_complaints fcc\nJOIN \n  dim_product dp ON fcc.product_id = dp.product_id\nJOIN \n  dim_company dco ON fcc.company_id = dco.company_id\nWHERE \n  dp.product = 'Mortgage'\n  AND fcc.date_received >= '2024-01-01'\nGROUP BY \n  dco.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 3;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "complaint_count"
+   ],
+   "row_count": 3,
+   "rows_head": [
+    [
+     "Shellpoint Partners, LLC",
+     9153
+    ],
+    [
+     "Mr. Cooper Group Inc.",
+     4701
+    ],
+    [
+     "Rocket Mortgage, LLC",
+     4373
+    ]
+   ],
+   "expected_row_count": 3,
+   "prompt_chars": 10884,
+   "prompt_tokens": 2508,
+   "reply_tokens": 118,
+   "llm_seconds": 16.938,
+   "sql_seconds": 0.302,
+   "total_seconds": 17.524,
+   "attempts": []
+  },
+  {
+   "id": "q047",
+   "question": "Which 5 states had the most complaints from older Americans? Return the two-letter state code and the count.",
+   "categories": [
+    "ranking",
+    "multi_value",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT state_code, COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE GROUP BY state_code ORDER BY COUNT(*) DESC LIMIT 5",
+   "reply": "SELECT state_code, COUNT(*) FROM fct_complaints WHERE is_older_american = TRUE GROUP BY state_code ORDER BY COUNT(*) DESC LIMIT 5;",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "state_code",
+    "count_star()"
+   ],
+   "row_count": 5,
+   "rows_head": [
+    [
+     "CA",
+     42322
+    ],
+    [
+     "FL",
+     37401
+    ],
+    [
+     "TX",
+     22711
+    ],
+    [
+     "NY",
+     17719
+    ],
+    [
+     "GA",
+     13342
+    ]
+   ],
+   "expected_row_count": 5,
+   "prompt_chars": 10898,
+   "prompt_tokens": 2509,
+   "reply_tokens": 34,
+   "llm_seconds": 6.375,
+   "sql_seconds": 0.233,
+   "total_seconds": 6.878,
+   "attempts": []
+  },
+  {
+   "id": "q048",
+   "question": "Which company had the most complaints that it did not respond to on time, and how many?",
+   "categories": [
+    "ranking",
+    "boolean_text",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  dcp.company_name, \n  COUNT(*) as complaint_count\nFROM \n  fct_complaints fcp\n  JOIN dim_company dcp ON fcp.company_id = dcp.company_id\nWHERE \n  fcp.timely_response = FALSE\nGROUP BY \n  dcp.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 1",
+   "reply": "```sql\nSELECT \n  dcp.company_name, \n  COUNT(*) as complaint_count\nFROM \n  fct_complaints fcp\n  JOIN dim_company dcp ON fcp.company_id = dcp.company_id\nWHERE \n  fcp.timely_response = FALSE\nGROUP BY \n  dcp.company_name\nORDER BY \n  complaint_count DESC\nLIMIT 1;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "complaint_count"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "MOHELA",
+     11172
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10877,
+   "prompt_tokens": 2506,
+   "reply_tokens": 81,
+   "llm_seconds": 11.64,
+   "sql_seconds": 0.211,
+   "total_seconds": 12.149,
+   "attempts": []
+  },
+  {
+   "id": "q049",
+   "question": "Among companies with at least 10,000 complaints, which 5 have the lowest percentage of timely responses? Return each company and its percentage.",
+   "categories": [
+    "ranking",
+    "rate",
+    "boolean_text",
+    "company_name"
+   ],
+   "passed": false,
+   "error_type": "execution_error",
+   "detail": "InvalidInputException: Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to previous behavior of returning a random row.",
+   "sql": "SELECT \n  dco.company_name, \n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dco ON ftc.company_id = dco.company_id \n   WHERE dco.company_id IN (SELECT company_id FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000))::float * 100 AS timely_response_percentage\nFROM \n  dim_company dco\nWHERE \n  (SELECT COUNT(*) FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000) > 0\nGROUP BY \n  dco.company_name\nORDER BY \n  timely_response_percentage ASC\nLIMIT 5",
+   "reply": "```sql\nSELECT \n  dco.company_name, \n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dco ON ftc.company_id = dco.company_id \n   WHERE dco.company_id IN (SELECT company_id FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000))::float * 100 AS timely_response_percentage\nFROM \n  dim_company dco\nWHERE \n  (SELECT COUNT(*) FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000) > 0\nGROUP BY \n  dco.company_name\nORDER BY \n  timely_response_percentage ASC\nLIMIT 5;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [],
+   "row_count": null,
+   "rows_head": [],
+   "expected_row_count": 5,
+   "prompt_chars": 10934,
+   "prompt_tokens": 5290,
+   "reply_tokens": 319,
+   "llm_seconds": 44.659,
+   "sql_seconds": 0.49,
+   "total_seconds": 45.371,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  dco.company_name, \n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dco ON ftc.company_id = dco.company_id \n   WHERE dco.company_id IN (SELECT company_id FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000))::float * 100 AS timely_response_percentage\nFROM \n  dim_company dco\nWHERE \n  (SELECT COUNT(*) FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000) > 0\nORDER BY \n  timely_response_percentage ASC\nLIMIT 5;\n```",
+     "sql": "SELECT \n  dco.company_name, \n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dco ON ftc.company_id = dco.company_id \n   WHERE dco.company_id IN (SELECT company_id FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000))::float * 100 AS timely_response_percentage\nFROM \n  dim_company dco\nWHERE \n  (SELECT COUNT(*) FROM fct_complaints GROUP BY company_id HAVING COUNT(*) >= 10000) > 0\nORDER BY \n  timely_response_percentage ASC\nLIMIT 5",
+     "error_type": "execution_error",
+     "error": "Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.\n\nUse \"SET scalar_subquery_error_on_multiple_rows=false\" to revert to previous behavior of returning a random row."
+    }
+   ]
+  },
+  {
+   "id": "q050",
+   "question": "Among complaints received in 2025 about incorrect information on a credit report, what was the most common sub-issue, and how many complaints had it?",
+   "categories": [
+    "ranking",
+    "filter",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  di.sub_issue,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_issue di ON fc.issue_id = di.issue_id\nWHERE \n  fc.date_received = '2025-01-01' AND \n  di.issue = 'Incorrect information on your report'\nGROUP BY \n  di.sub_issue\nORDER BY \n  complaint_count DESC\nLIMIT 1",
+   "reply": "```sql\nSELECT \n  di.sub_issue,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_issue di ON fc.issue_id = di.issue_id\nWHERE \n  fc.date_received = '2025-01-01' AND \n  di.issue = 'Incorrect information on your report'\nGROUP BY \n  di.sub_issue\nORDER BY \n  complaint_count DESC\nLIMIT 1;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "sub_issue",
+    "complaint_count"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "Information belongs to someone else",
+     1658
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10939,
+   "prompt_tokens": 5185,
+   "reply_tokens": 182,
+   "llm_seconds": 28.806,
+   "sql_seconds": 0.316,
+   "total_seconds": 29.444,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  di.sub_issue,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_issue di ON fc.issue_id = di.issue_id\nWHERE \n  fc.date_received = '2025-01-01' AND \n  fc.issue = 'Incorrect information on your report'\nGROUP BY \n  di.sub_issue\nORDER BY \n  complaint_count DESC\nLIMIT 1;\n```",
+     "sql": "SELECT \n  di.sub_issue,\n  COUNT(*) AS complaint_count\nFROM \n  fct_complaints fc\n  JOIN dim_issue di ON fc.issue_id = di.issue_id\nWHERE \n  fc.date_received = '2025-01-01' AND \n  fc.issue = 'Incorrect information on your report'\nGROUP BY \n  di.sub_issue\nORDER BY \n  complaint_count DESC\nLIMIT 1",
+     "error_type": "unknown_column",
+     "error": "unknown column: Unknown column: issue"
+    }
+   ]
+  },
+  {
+   "id": "q051",
+   "question": "What percentage of all complaints received a timely response?",
+   "categories": [
+    "rate",
+    "boolean_text",
+    "business_metric"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT avg(case when timely_response then 1.0 else 0.0 end) * 100 FROM fct_complaints",
+   "reply": "```sql\nSELECT avg(case when timely_response then 1.0 else 0.0 end) * 100 FROM fct_complaints\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "(avg(CASE  WHEN (timely_response) THEN (1.0) ELSE 0.0 END) * 100)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     99.40294841289091
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10851,
+   "prompt_tokens": 2497,
+   "reply_tokens": 33,
+   "llm_seconds": 5.565,
+   "sql_seconds": 0.171,
+   "total_seconds": 6.054,
+   "attempts": []
+  },
+  {
+   "id": "q052",
+   "question": "What percentage of complaints were submitted through the CFPB website?",
+   "categories": [
+    "rate",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT avg(case when submitted_via = 'Web' then 1.0 else 0.0 end) * 100 AS web_submission_rate FROM fct_complaints",
+   "reply": "```sql\nSELECT avg(case when submitted_via = 'Web' then 1.0 else 0.0 end) * 100 AS web_submission_rate FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "web_submission_rate"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     96.63484027691538
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10860,
+   "prompt_tokens": 2500,
+   "reply_tokens": 41,
+   "llm_seconds": 6.292,
+   "sql_seconds": 0.167,
+   "total_seconds": 6.767,
+   "attempts": []
+  },
+  {
+   "id": "q053",
+   "question": "Of the complaints that companies have closed, what percentage were closed with monetary relief?",
+   "categories": [
+    "rate",
+    "business_metric"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  (count(*) filter (where company_response = 'Closed with monetary relief')::float / \n   nullif(count(*) filter (where company_response like 'Closed%'), 0)) * 100 AS monetary_relief_rate\nFROM fct_complaints\nWHERE company_response LIKE 'Closed%'",
+   "reply": "```sql\nSELECT \n  (count(*) filter (where company_response = 'Closed with monetary relief')::float / \n   nullif(count(*) filter (where company_response like 'Closed%'), 0)) * 100 AS monetary_relief_rate\nFROM fct_complaints\nWHERE company_response LIKE 'Closed%';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "monetary_relief_rate"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1.2252490520477295
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10885,
+   "prompt_tokens": 2503,
+   "reply_tokens": 69,
+   "llm_seconds": 9.37,
+   "sql_seconds": 0.202,
+   "total_seconds": 9.85,
+   "attempts": []
+  },
+  {
+   "id": "q054",
+   "question": "Out of all complaints, what percentage were closed with some form of relief, monetary or non-monetary?",
+   "categories": [
+    "rate",
+    "business_metric",
+    "renamed_category"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  CAST(SUM(CASE WHEN company_response IN ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief') THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*)\nFROM fct_complaints\nWHERE company_response LIKE 'Closed%'",
+   "reply": "```sql\nSELECT \n  CAST(SUM(CASE WHEN company_response IN ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief') THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*)\nFROM fct_complaints\nWHERE company_response LIKE 'Closed%'\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "((CAST(sum(CASE  WHEN ((company_response IN ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief'))) THEN (1.0) ELSE 0.0 END) AS FLOAT) * 100) / count_star())"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     35.80942153930664
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10892,
+   "prompt_tokens": 5102,
+   "reply_tokens": 82,
+   "llm_seconds": 13.111,
+   "sql_seconds": 0.366,
+   "total_seconds": 13.746,
+   "attempts": [
+    {
+     "reply": "SELECT relief_rate FROM fct_complaints",
+     "sql": "SELECT relief_rate FROM fct_complaints",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'relief_rate' could not be resolved. Line: 1, Col: 18"
+    }
+   ]
+  },
+  {
+   "id": "q055",
+   "question": "What percentage of Equifax's complaints received a timely response?",
+   "categories": [
+    "rate",
+    "company_name",
+    "boolean_text"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT CAST(SUM(CASE WHEN t.timely_response THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints t JOIN dim_company c ON t.company_id = c.company_id WHERE c.company_name ILIKE '%Equifax%'",
+   "reply": "SELECT CAST(SUM(CASE WHEN t.timely_response THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints t JOIN dim_company c ON t.company_id = c.company_id WHERE c.company_name ILIKE '%Equifax%'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "((CAST(sum(CASE  WHEN (t.timely_response) THEN (1.0) ELSE 0.0 END) AS FLOAT) * 100) / count_star())"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     99.96488189697266
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10857,
+   "prompt_tokens": 2499,
+   "reply_tokens": 62,
+   "llm_seconds": 9.143,
+   "sql_seconds": 0.212,
+   "total_seconds": 9.632,
+   "attempts": []
+  },
+  {
+   "id": "q056",
+   "question": "For each year from 2015 to 2025, what percentage of complaints received a timely response? Return the year and the percentage.",
+   "categories": [
+    "rate",
+    "time",
+    "group_by",
+    "boolean_text"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  (AVG(CASE WHEN timely_response THEN 1.0 ELSE 0.0 END) / COUNT(*)) * 100 AS timely_response_rate\nFROM fct_complaints\nWHERE date_received >= '2015-01-01' AND date_received <= '2025-12-31'\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  (AVG(CASE WHEN timely_response THEN 1.0 ELSE 0.0 END) / COUNT(*)) * 100 AS timely_response_rate\nFROM fct_complaints\nWHERE date_received >= '2015-01-01' AND date_received <= '2025-12-31'\nGROUP BY EXTRACT(YEAR FROM date_received)\nORDER BY year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "timely_response_rate"
+   ],
+   "row_count": 11,
+   "rows_head": [
+    [
+     2015,
+     0.0005779562310310309
+    ],
+    [
+     2016,
+     0.0005050060728535901
+    ],
+    [
+     2017,
+     0.00040042165350982154
+    ],
+    [
+     2018,
+     0.00038224881034516555
+    ],
+    [
+     2019,
+     0.00035530158926338036
+    ]
+   ],
+   "expected_row_count": 11,
+   "prompt_chars": 10916,
+   "prompt_tokens": 2515,
+   "reply_tokens": 97,
+   "llm_seconds": 17.911,
+   "sql_seconds": 0.278,
+   "total_seconds": 18.522,
+   "attempts": []
+  },
+  {
+   "id": "q057",
+   "question": "What percentage of all complaints are against the three nationwide credit bureaus (Equifax, Experian and TransUnion)?",
+   "categories": [
+    "rate",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT CAST(SUM(CASE WHEN company_id IN (SELECT company_id FROM dim_company WHERE is_credit_bureau = TRUE) THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints",
+   "reply": "SELECT CAST(SUM(CASE WHEN company_id IN (SELECT company_id FROM dim_company WHERE is_credit_bureau = TRUE) THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "((CAST(sum(CASE  WHEN ((company_id = ANY(SELECT company_id FROM dim_company WHERE (is_credit_bureau = true)))) THEN (1.0) ELSE 0.0 END) AS FLOAT) * 100) / count_star())"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     78.9542465209961
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10907,
+   "prompt_tokens": 5146,
+   "reply_tokens": 94,
+   "llm_seconds": 17.766,
+   "sql_seconds": 0.366,
+   "total_seconds": 18.517,
+   "attempts": [
+    {
+     "reply": "SELECT CAST(SUM(CASE WHEN dim_company.is_credit_bureau THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints",
+     "sql": "SELECT CAST(SUM(CASE WHEN dim_company.is_credit_bureau THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'is_credit_bureau' could not be resolved for table: 'dim_company'. Line: 1, Col: 54"
+    }
+   ]
+  },
+  {
+   "id": "q058",
+   "question": "What percentage of complaints have a complete, unmasked 5-digit ZIP code?",
+   "categories": [
+    "rate",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT CAST(SUM(CASE WHEN zip_code IS NOT NULL THEN 1 ELSE 0 END) AS REAL) * 100 / COUNT(*) AS zip_code_rate\nFROM fct_complaints",
+   "reply": "```sql\nSELECT CAST(SUM(CASE WHEN zip_code IS NOT NULL THEN 1 ELSE 0 END) AS REAL) * 100 / COUNT(*) AS zip_code_rate\nFROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "zip_code_rate"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     93.31204223632812
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10863,
+   "prompt_tokens": 2503,
+   "reply_tokens": 46,
+   "llm_seconds": 9.244,
+   "sql_seconds": 0.276,
+   "total_seconds": 9.836,
+   "attempts": []
+  },
+  {
+   "id": "q059",
+   "question": "What percentage of complaints received in 2025 came from servicemembers?",
+   "categories": [
+    "rate",
+    "multi_value",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  100.0 * COUNT(*) filter (where date_received = '2025-01-01' and date_received = '2025-12-31') / COUNT(*) filter (where date_received >= '2025-01-01' and date_received <= '2025-12-31') as servicemember_complaint_rate\nFROM fct_complaints\nWHERE is_servicemember = true",
+   "reply": "```sql\nSELECT \n  100.0 * COUNT(*) filter (where date_received = '2025-01-01' and date_received = '2025-12-31') / COUNT(*) filter (where date_received >= '2025-01-01' and date_received <= '2025-12-31') as servicemember_complaint_rate\nFROM fct_complaints\nWHERE is_servicemember = true;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "servicemember_complaint_rate"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0.0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10862,
+   "prompt_tokens": 2502,
+   "reply_tokens": 94,
+   "llm_seconds": 13.025,
+   "sql_seconds": 0.186,
+   "total_seconds": 13.518,
+   "attempts": []
+  },
+  {
+   "id": "q060",
+   "question": "In what percentage of complaints did the company publish a public statement about the complaint? Don't count responses where the company chose not to provide one.",
+   "categories": [
+    "rate",
+    "business_metric",
+    "missing_values"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  avg(case when company_public_response is not null and company_public_response not like '%chooses not to provide a public response%' then 1.0 else 0.0 end) * 100\nFROM fct_complaints",
+   "reply": "```sql\nSELECT \n  avg(case when company_public_response is not null and company_public_response not like '%chooses not to provide a public response%' then 1.0 else 0.0 end) * 100\nFROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "(avg(CASE  WHEN (((company_public_response IS NOT NULL) AND (company_public_response !~~ '%chooses not to provide a public response%'))) THEN (1.0) ELSE 0.0 END) * 100)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1.6695887118681247
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10952,
+   "prompt_tokens": 2516,
+   "reply_tokens": 56,
+   "llm_seconds": 8.973,
+   "sql_seconds": 0.209,
+   "total_seconds": 9.484,
+   "attempts": []
+  },
+  {
+   "id": "q061",
+   "question": "What percentage of debt collection complaints were closed with an explanation?",
+   "categories": [
+    "rate",
+    "filter"
+   ],
+   "passed": false,
+   "error_type": "unknown_column",
+   "detail": "SQLRejected: unknown column: Unknown column: product",
+   "sql": "SELECT \n  (count(*) filter (where company_response = 'Closed with explanation')::float / \n   count(*) filter (where company_response like 'Closed%')) * 100 AS explanation_only_rate\nFROM fct_complaints\nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id\nWHERE fct_complaints.product = 'Debt collection'",
+   "reply": "```sql\nSELECT \n  (count(*) filter (where company_response = 'Closed with explanation')::float / \n   count(*) filter (where company_response like 'Closed%')) * 100 AS explanation_only_rate\nFROM fct_complaints\nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id\nWHERE fct_complaints.product = 'Debt collection';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [],
+   "row_count": null,
+   "rows_head": [],
+   "expected_row_count": 1,
+   "prompt_chars": 10868,
+   "prompt_tokens": 5159,
+   "reply_tokens": 185,
+   "llm_seconds": 26.245,
+   "sql_seconds": 0.194,
+   "total_seconds": 26.666,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  (count(*) filter (where company_response = 'Closed with explanation')::float / \n   count(*) filter (where company_response like 'Closed%')) * 100 AS explanation_only_rate\nFROM fct_complaints\nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id\nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE fct_complaints.product = 'Debt collection';\n```",
+     "sql": "SELECT \n  (count(*) filter (where company_response = 'Closed with explanation')::float / \n   count(*) filter (where company_response like 'Closed%')) * 100 AS explanation_only_rate\nFROM fct_complaints\nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id\nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE fct_complaints.product = 'Debt collection'",
+     "error_type": "unknown_column",
+     "error": "unknown column: Unknown column: product"
+    }
+   ]
+  },
+  {
+   "id": "q062",
+   "question": "What percentage of complaints submitted by phone received a timely response?",
+   "categories": [
+    "rate",
+    "filter",
+    "boolean_text"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  avg(case when submitted_via = 'Phone' and timely_response then 1.0 else 0.0 end) * 100\nFROM fct_complaints",
+   "reply": "```sql\nSELECT \n  avg(case when submitted_via = 'Phone' and timely_response then 1.0 else 0.0 end) * 100\nFROM fct_complaints\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "(avg(CASE  WHEN (((submitted_via = 'Phone') AND timely_response)) THEN (1.0) ELSE 0.0 END) * 100)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1.1445665331062265
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10866,
+   "prompt_tokens": 2499,
+   "reply_tokens": 43,
+   "llm_seconds": 6.368,
+   "sql_seconds": 0.177,
+   "total_seconds": 6.846,
+   "attempts": []
+  },
+  {
+   "id": "q063",
+   "question": "What percentage of complaints received in 2025 were referrals?",
+   "categories": [
+    "rate",
+    "filter",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "execution_error",
+   "detail": "BinderException: Binder Error: Cannot compare values of type DATE and type INTEGER - an explicit cast is required\n\nLINE 2:   avg(case when date_received::date >= 2025-01-01 and date_received::date...\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+   "sql": "SELECT \n  avg(case when date_received::date >= 2025-01-01 and date_received::date < 2026-01-01 and submitted_via = 'Referral' then 1.0 else 0.0 end) * 100\nFROM fct_complaints",
+   "reply": "```sql\nSELECT \n  avg(case when date_received::date >= 2025-01-01 and date_received::date < 2026-01-01 and submitted_via = 'Referral' then 1.0 else 0.0 end) * 100\nFROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [],
+   "row_count": null,
+   "rows_head": [],
+   "expected_row_count": 1,
+   "prompt_chars": 10852,
+   "prompt_tokens": 5152,
+   "reply_tokens": 117,
+   "llm_seconds": 17.027,
+   "sql_seconds": 0.314,
+   "total_seconds": 17.566,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT \n  avg(case when date_received::date = 2025 and submitted_via = 'Referral' then 1.0 else 0.0 end) * 100\nFROM fct_complaints;\n```",
+     "sql": "SELECT \n  avg(case when date_received::date = 2025 and submitted_via = 'Referral' then 1.0 else 0.0 end) * 100\nFROM fct_complaints",
+     "error_type": "execution_error",
+     "error": "Conversion Error: Unimplemented type for cast (INTEGER -> DATE)\n\nLINE 2:   avg(case when date_received::date = 2025 and submitted_via = 'Referral' then 1.0 else 0.0 end...\n                                              ^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q064",
+   "question": "On average, how many days pass between the CFPB receiving a complaint and sending it to the company?",
+   "categories": [
+    "average",
+    "date_math",
+    "missing_values"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT AVG(days_to_company) FROM fct_complaints",
+   "reply": "```sql\nSELECT AVG(days_to_company) FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "avg(days_to_company)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0.5850635043713389
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10890,
+   "prompt_tokens": 2509,
+   "reply_tokens": 18,
+   "llm_seconds": 4.386,
+   "sql_seconds": 0.174,
+   "total_seconds": 4.849,
+   "attempts": []
+  },
+  {
+   "id": "q065",
+   "question": "What is the median number of days between the CFPB receiving a complaint and sending it to the company?",
+   "categories": [
+    "average",
+    "date_math"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT median(days_to_company) FROM fct_complaints",
+   "reply": "```sql\nSELECT median(days_to_company) FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "median(days_to_company)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0.0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10893,
+   "prompt_tokens": 2509,
+   "reply_tokens": 18,
+   "llm_seconds": 4.391,
+   "sql_seconds": 0.406,
+   "total_seconds": 5.062,
+   "attempts": []
+  },
+  {
+   "id": "q066",
+   "question": "For each year from 2012 to 2016, what was the average number of days between the CFPB receiving a complaint and sending it to the company? Return the year and the average.",
+   "categories": [
+    "average",
+    "date_math",
+    "time",
+    "group_by"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  AVG(days_to_company) AS avg_days_to_company\nFROM \n  fct_complaints\nWHERE \n  date_received >= '2012-01-01' AND date_received <= '2016-12-31'\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  year",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  AVG(days_to_company) AS avg_days_to_company\nFROM \n  fct_complaints\nWHERE \n  date_received >= '2012-01-01' AND date_received <= '2016-12-31'\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nORDER BY \n  year;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "avg_days_to_company"
+   ],
+   "row_count": 5,
+   "rows_head": [
+    [
+     2012,
+     6.876532945333611
+    ],
+    [
+     2013,
+     7.535773647268893
+    ],
+    [
+     2014,
+     4.507590400257711
+    ],
+    [
+     2015,
+     3.267483597984216
+    ],
+    [
+     2016,
+     3.2883602032494825
+    ]
+   ],
+   "expected_row_count": 5,
+   "prompt_chars": 10961,
+   "prompt_tokens": 2528,
+   "reply_tokens": 84,
+   "llm_seconds": 10.735,
+   "sql_seconds": 0.157,
+   "total_seconds": 11.188,
+   "attempts": []
+  },
+  {
+   "id": "q067",
+   "question": "What is the longest number of days any complaint took to be sent to the company after the CFPB received it?",
+   "categories": [
+    "date_math"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT MAX(days_to_company) FROM fct_complaints",
+   "reply": "```sql\nSELECT MAX(days_to_company) FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "max(days_to_company)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1962
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10897,
+   "prompt_tokens": 2511,
+   "reply_tokens": 18,
+   "llm_seconds": 4.663,
+   "sql_seconds": 0.147,
+   "total_seconds": 5.086,
+   "attempts": []
+  },
+  {
+   "id": "q068",
+   "question": "On average, how many complaints were received per day in 2025?",
+   "categories": [
+    "average",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT AVG(days_to_company) FROM fct_complaints WHERE date_received >= '2025-01-01' AND date_received < '2026-01-01'",
+   "reply": "```sql\nSELECT AVG(days_to_company) FROM fct_complaints WHERE date_received >= '2025-01-01' AND date_received < '2026-01-01';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "avg(days_to_company)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0.4493104909836263
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10852,
+   "prompt_tokens": 2502,
+   "reply_tokens": 41,
+   "llm_seconds": 6.972,
+   "sql_seconds": 0.197,
+   "total_seconds": 7.449,
+   "attempts": []
+  },
+  {
+   "id": "q069",
+   "question": "On average, how many complaints does each company have?",
+   "categories": [
+    "average",
+    "company_name"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "row count: expected 1, got more",
+   "sql": "SELECT \n  fct_complaints.company_id,\n  dim_company.company_name,\n  COUNT(fct_complaints.company_id) AS complaint_count\nFROM \n  fct_complaints\n  JOIN dim_company ON fct_complaints.company_id = dim_company.company_id\nGROUP BY \n  fct_complaints.company_id, dim_company.company_name\nORDER BY \n  complaint_count DESC",
+   "reply": "```sql\nSELECT \n  fct_complaints.company_id,\n  dim_company.company_name,\n  COUNT(fct_complaints.company_id) AS complaint_count\nFROM \n  fct_complaints\n  JOIN dim_company ON fct_complaints.company_id = dim_company.company_id\nGROUP BY \n  fct_complaints.company_id, dim_company.company_name\nORDER BY \n  complaint_count DESC;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_id",
+    "company_name",
+    "complaint_count"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     7290,
+     "TRANSUNION INTERMEDIATE HOLDINGS, INC.",
+     5266537
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10845,
+   "prompt_tokens": 2498,
+   "reply_tokens": 88,
+   "llm_seconds": 13.955,
+   "sql_seconds": 0.249,
+   "total_seconds": 14.518,
+   "attempts": []
+  },
+  {
+   "id": "q070",
+   "question": "How many complaints about credit cards are there across all years?",
+   "categories": [
+    "renamed_category",
+    "count"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE dim_product.product = 'Credit card'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE dim_product.product = 'Credit card';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     546217
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10856,
+   "prompt_tokens": 2499,
+   "reply_tokens": 42,
+   "llm_seconds": 6.774,
+   "sql_seconds": 0.201,
+   "total_seconds": 7.251,
+   "attempts": []
+  },
+  {
+   "id": "q071",
+   "question": "How many complaints about prepaid cards are there across all years?",
+   "categories": [
+    "renamed_category",
+    "count"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_product.product = 'Prepaid card'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id\nWHERE dim_product.product = 'Prepaid card';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     43324
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10857,
+   "prompt_tokens": 5145,
+   "reply_tokens": 78,
+   "llm_seconds": 12.549,
+   "sql_seconds": 0.305,
+   "total_seconds": 13.141,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Prepaid card'",
+     "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Prepaid card'",
+     "error_type": "execution_error",
+     "error": "Conversion Error: Could not convert string 'Prepaid card' to INT32 when casting from source column product\n\nLINE 1: ...complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Prepaid...\n                                                                      ^^^^^^^^^^^^^^^^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q072",
+   "question": "How many complaints about checking or savings accounts are there across all years?",
+   "categories": [
+    "renamed_category",
+    "count"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Checking or savings account'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Checking or savings account'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     496208
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10872,
+   "prompt_tokens": 2501,
+   "reply_tokens": 37,
+   "llm_seconds": 6.22,
+   "sql_seconds": 0.17,
+   "total_seconds": 6.695,
+   "attempts": []
+  },
+  {
+   "id": "q073",
+   "question": "How many complaints about vehicle loans or leases are there across all years?",
+   "categories": [
+    "renamed_category",
+    "count"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Vehicle loan or lease'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Vehicle loan or lease';",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     127619
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10867,
+   "prompt_tokens": 2501,
+   "reply_tokens": 37,
+   "llm_seconds": 6.983,
+   "sql_seconds": 0.182,
+   "total_seconds": 7.447,
+   "attempts": []
+  },
+  {
+   "id": "q074",
+   "question": "How many credit reporting complaints were received in each year from 2015 to 2025? Return the year and the count.",
+   "categories": [
+    "renamed_category",
+    "time",
+    "group_by"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS count\nFROM \n  fct_complaints\nWHERE \n  product_id IN (SELECT product_id FROM dim_product WHERE product = 'Credit reporting or other personal consumer reports')\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nHAVING \n  EXTRACT(YEAR FROM date_received) BETWEEN 2015 AND 2025",
+   "reply": "```sql\nSELECT \n  EXTRACT(YEAR FROM date_received) AS year,\n  COUNT(*) AS count\nFROM \n  fct_complaints\nWHERE \n  product_id IN (SELECT product_id FROM dim_product WHERE product = 'Credit reporting or other personal consumer reports')\nGROUP BY \n  EXTRACT(YEAR FROM date_received)\nHAVING \n  EXTRACT(YEAR FROM date_received) BETWEEN 2015 AND 2025;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "year",
+    "count"
+   ],
+   "row_count": 11,
+   "rows_head": [
+    [
+     2015,
+     34270
+    ],
+    [
+     2016,
+     44080
+    ],
+    [
+     2017,
+     89686
+    ],
+    [
+     2018,
+     111238
+    ],
+    [
+     2019,
+     138042
+    ]
+   ],
+   "expected_row_count": 11,
+   "prompt_chars": 10903,
+   "prompt_tokens": 5181,
+   "reply_tokens": 144,
+   "llm_seconds": 21.797,
+   "sql_seconds": 0.217,
+   "total_seconds": 22.336,
+   "attempts": [
+    {
+     "reply": "SELECT date_received, COUNT(*) FROM fct_complaints WHERE product_id IN (SELECT product_id FROM dim_product WHERE product = 'Credit reporting or other personal consumer reports') GROUP BY date_received YEAR(date_received) BETWEEN 2015 AND 2025",
+     "sql": "SELECT date_received, COUNT(*) FROM fct_complaints WHERE product_id IN (SELECT product_id FROM dim_product WHERE product = 'Credit reporting or other personal consumer reports') GROUP BY date_received YEAR(date_received) BETWEEN 2015 AND 2025",
+     "error_type": "parse_error",
+     "error": "SQL doesn't parse: Invalid expression / Unexpected token. Line 1, Col: 205.\n  oduct WHERE product = 'Credit reporting or other personal consumer reports') GROUP BY date_received YEAR(date_received) BETWEEN 2015 AND 2025"
+    }
+   ]
+  },
+  {
+   "id": "q075",
+   "question": "How many complaints about collecting medical debt are there across all years?",
+   "categories": [
+    "renamed_category",
+    "filter"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Medical debt'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Medical debt'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10867,
+   "prompt_tokens": 2500,
+   "reply_tokens": 34,
+   "llm_seconds": 4.711,
+   "sql_seconds": 0.141,
+   "total_seconds": 5.105,
+   "attempts": []
+  },
+  {
+   "id": "q076",
+   "question": "How many complaints about conventional home mortgages are there across all years?",
+   "categories": [
+    "renamed_category",
+    "filter"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Conventional home mortgage'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Conventional home mortgage'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10871,
+   "prompt_tokens": 2500,
+   "reply_tokens": 37,
+   "llm_seconds": 4.716,
+   "sql_seconds": 0.129,
+   "total_seconds": 5.102,
+   "attempts": []
+  },
+  {
+   "id": "q077",
+   "question": "How many student loan complaints about private (non-federal) student loans are there across all years?",
+   "categories": [
+    "renamed_category",
+    "filter"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Student loan' AND dim_product.sub_product = 'Private (non-federal)'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE dim_product.product = 'Student loan' AND dim_product.sub_product = 'Private (non-federal)'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10892,
+   "prompt_tokens": 2507,
+   "reply_tokens": 48,
+   "llm_seconds": 8.441,
+   "sql_seconds": 0.158,
+   "total_seconds": 8.98,
+   "attempts": []
+  },
+  {
+   "id": "q078",
+   "question": "How many complaints were about incorrect information on a credit report, across all years?",
+   "categories": [
+    "renamed_category",
+    "filter"
+   ],
+   "passed": false,
+   "error_type": "unknown_column",
+   "detail": "SQLRejected: unknown column: Unknown column: issue",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.issue = 'Incorrect information on your report' AND dim_product.product = 'Credit reporting or other personal consumer reports'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.issue = 'Incorrect information on your report' AND dim_product.product = 'Credit reporting or other personal consumer reports';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [],
+   "row_count": null,
+   "rows_head": [],
+   "expected_row_count": 1,
+   "prompt_chars": 10880,
+   "prompt_tokens": 5145,
+   "reply_tokens": 158,
+   "llm_seconds": 21.707,
+   "sql_seconds": 0.164,
+   "total_seconds": 22.106,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.issue = 'Incorrect information on your report' AND dim_product.product = 'Credit reporting or other personal consumer reports';\n```",
+     "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.issue = 'Incorrect information on your report' AND dim_product.product = 'Credit reporting or other personal consumer reports'",
+     "error_type": "unknown_column",
+     "error": "unknown column: Unknown column: issue"
+    }
+   ]
+  },
+  {
+   "id": "q079",
+   "question": "How many complaints were about a problem with a company's investigation into an existing problem, across all years?",
+   "categories": [
+    "renamed_category",
+    "filter"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id WHERE dim_issue.issue = 'Problem with a company''s investigation into an existing problem'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_issue ON fct_complaints.issue_id = dim_issue.issue_id WHERE dim_issue.issue = 'Problem with a company''s investigation into an existing problem'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     3147593
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10905,
+   "prompt_tokens": 2508,
+   "reply_tokens": 44,
+   "llm_seconds": 6.035,
+   "sql_seconds": 0.218,
+   "total_seconds": 6.516,
+   "attempts": []
+  },
+  {
+   "id": "q080",
+   "question": "How many complaints were received in 2016 about what CFPB now calls checking or savings accounts?",
+   "categories": [
+    "renamed_category",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) FROM fct_complaints AS T1 INNER JOIN dim_product AS T2 ON T1.product_id = T2.product_id WHERE T2.product = 'Checking or savings account' AND T1.date_received BETWEEN '2016-01-01' AND '2016-12-31'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints AS T1 INNER JOIN dim_product AS T2 ON T1.product_id = T2.product_id WHERE T2.product = 'Checking or savings account' AND T1.date_received BETWEEN '2016-01-01' AND '2016-12-31'",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     21694
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10887,
+   "prompt_tokens": 2508,
+   "reply_tokens": 64,
+   "llm_seconds": 8.97,
+   "sql_seconds": 0.159,
+   "total_seconds": 9.377,
+   "attempts": []
+  },
+  {
+   "id": "q081",
+   "question": "How many complaints are there in each of CFPB's current product categories, across all years?",
+   "categories": [
+    "renamed_category",
+    "group_by"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT \n  dim_product.product, \n  COUNT(fct_complaints.complaint_id) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_product ON fct_complaints.product_id = dim_product.product_id\nGROUP BY \n  dim_product.product",
+   "reply": "```sql\nSELECT \n  dim_product.product, \n  COUNT(fct_complaints.complaint_id) AS complaint_count\nFROM \n  fct_complaints\nJOIN \n  dim_product ON fct_complaints.product_id = dim_product.product_id\nGROUP BY \n  dim_product.product;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "product",
+    "complaint_count"
+   ],
+   "row_count": 11,
+   "rows_head": [
+    [
+     "Mortgage",
+     466176
+    ],
+    [
+     "Student loan",
+     136196
+    ],
+    [
+     "Credit card",
+     546217
+    ],
+    [
+     "Prepaid card",
+     43324
+    ],
+    [
+     "Debt or credit management",
+     17333
+    ]
+   ],
+   "expected_row_count": 11,
+   "prompt_chars": 10883,
+   "prompt_tokens": 2507,
+   "reply_tokens": 64,
+   "llm_seconds": 7.619,
+   "sql_seconds": 0.184,
+   "total_seconds": 8.068,
+   "attempts": []
+  },
+  {
+   "id": "q082",
+   "question": "Using CFPB's current product categories, which product had the most complaints in 2016, and how many?",
+   "categories": [
+    "renamed_category",
+    "ranking",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT dp.product, COUNT(*) \nFROM fct_complaints fc \nJOIN dim_product dp ON fc.product_id = dp.product_id \nWHERE fc.date_received >= '2016-01-01' AND fc.date_received < '2017-01-01' \nGROUP BY dp.product \nORDER BY COUNT(*) DESC \nLIMIT 1",
+   "reply": "```sql\nSELECT dp.product, COUNT(*) \nFROM fct_complaints fc \nJOIN dim_product dp ON fc.product_id = dp.product_id \nWHERE fc.date_received >= '2016-01-01' AND fc.date_received < '2017-01-01' \nGROUP BY dp.product \nORDER BY COUNT(*) DESC \nLIMIT 1;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "product",
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "Credit reporting or other personal consumer reports",
+     44080
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10891,
+   "prompt_tokens": 5144,
+   "reply_tokens": 123,
+   "llm_seconds": 14.084,
+   "sql_seconds": 0.217,
+   "total_seconds": 14.554,
+   "attempts": [
+    {
+     "reply": "SELECT product, COUNT(*) FROM fct_complaints WHERE date_received >= '2016-01-01' AND date_received < '2017-01-01' GROUP BY product ORDER BY COUNT(*) DESC LIMIT 1;",
+     "sql": "SELECT product, COUNT(*) FROM fct_complaints WHERE date_received >= '2016-01-01' AND date_received < '2017-01-01' GROUP BY product ORDER BY COUNT(*) DESC LIMIT 1",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'product' could not be resolved. Line: 1, Col: 14"
+    }
+   ]
+  },
+  {
+   "id": "q083",
+   "question": "How many complaints about money transfers, virtual currency or other money services are there across all years?",
+   "categories": [
+    "renamed_category",
+    "count"
+   ],
+   "passed": false,
+   "error_type": "execution_error",
+   "detail": "ConversionException: Conversion Error: Could not convert string 'Money transfer, virtual currency, or money service' to INT32 when casting from source column product\n\nLINE 3: JOIN dim_product ON fct_complaints.product_id = dim_product.product \n                                                        ^^^^^^^^^^^^^^^^^^^",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product \nWHERE dim_product.product = 'Money transfer, virtual currency, or money service'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product \nWHERE dim_product.product = 'Money transfer, virtual currency, or money service';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [],
+   "row_count": null,
+   "rows_head": [],
+   "expected_row_count": 1,
+   "prompt_chars": 10901,
+   "prompt_tokens": 5171,
+   "reply_tokens": 89,
+   "llm_seconds": 11.482,
+   "sql_seconds": 0.269,
+   "total_seconds": 11.951,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Money transfer, virtual currency, or money service';",
+     "sql": "SELECT COUNT(*) FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Money transfer, virtual currency, or money service'",
+     "error_type": "execution_error",
+     "error": "Conversion Error: Could not convert string 'Money transfer, virtual currency, or money service' to INT32 when casting from source column product\n\nLINE 1: ...complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product WHERE dim_product.product = 'Money tran...\n                                                                      ^^^^^^^^^^^^^^^^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q084",
+   "question": "For each of the three nationwide credit bureaus (Equifax, Experian and TransUnion), what percentage of their complaints got a timely response? Return each company and its percentage.",
+   "categories": [
+    "rate",
+    "company_name",
+    "boolean_text",
+    "group_by"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT \n  dcp.company_name,\n  dcp.is_credit_bureau,\n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dcp ON ftc.company_id = dcp.company_id \n   WHERE dcp.is_credit_bureau = TRUE) * 100 AS timely_response_rate\nFROM dim_company dcp\nWHERE dcp.is_credit_bureau = TRUE",
+   "reply": "```sql\nSELECT \n  dcp.company_name,\n  dcp.is_credit_bureau,\n  (SELECT AVG(CASE WHEN ftc.timely_response THEN 1.0 ELSE 0.0 END) FROM fct_complaints ftc \n   JOIN dim_company dcp ON ftc.company_id = dcp.company_id \n   WHERE dcp.is_credit_bureau = TRUE) * 100 AS timely_response_rate\nFROM dim_company dcp\nWHERE dcp.is_credit_bureau = TRUE;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "company_name",
+    "is_credit_bureau",
+    "timely_response_rate"
+   ],
+   "row_count": 3,
+   "rows_head": [
+    [
+     "EQUIFAX, INC.",
+     true,
+     99.9854030466431
+    ],
+    [
+     "Experian Information Solutions Inc.",
+     true,
+     99.9854030466431
+    ],
+    [
+     "TRANSUNION INTERMEDIATE HOLDINGS, INC.",
+     true,
+     99.9854030466431
+    ]
+   ],
+   "expected_row_count": 3,
+   "prompt_chars": 10972,
+   "prompt_tokens": 2524,
+   "reply_tokens": 106,
+   "llm_seconds": 16.245,
+   "sql_seconds": 0.202,
+   "total_seconds": 16.7,
+   "attempts": []
+  },
+  {
+   "id": "q085",
+   "question": "How many complaints were closed with an explanation but not responded to on time?",
+   "categories": [
+    "count",
+    "filter",
+    "boolean_text"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE company_response = 'Closed with explanation' AND timely_response = FALSE",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE company_response = 'Closed with explanation' AND timely_response = FALSE;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     67532
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10871,
+   "prompt_tokens": 2502,
+   "reply_tokens": 31,
+   "llm_seconds": 4.694,
+   "sql_seconds": 0.16,
+   "total_seconds": 5.088,
+   "attempts": []
+  },
+  {
+   "id": "q086",
+   "question": "How many complaints from California were submitted by postal mail?",
+   "categories": [
+    "count",
+    "filter",
+    "location"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE fct_complaints.state_code = 'CA' AND fct_complaints.submitted_via = 'Postal mail'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE fct_complaints.state_code = 'CA' AND fct_complaints.submitted_via = 'Postal mail';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     12673
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10856,
+   "prompt_tokens": 2498,
+   "reply_tokens": 59,
+   "llm_seconds": 7.385,
+   "sql_seconds": 0.22,
+   "total_seconds": 7.843,
+   "attempts": []
+  },
+  {
+   "id": "q087",
+   "question": "How many complaints were received in the first quarter of 2026?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= date_trunc('quarter', date_received::date) - interval '3 month' AND date_received < date_trunc('quarter', date_received::date)",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= date_trunc('quarter', date_received::date) - interval '3 month' AND date_received < date_trunc('quarter', date_received::date);\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10853,
+   "prompt_tokens": 2501,
+   "reply_tokens": 52,
+   "llm_seconds": 7.686,
+   "sql_seconds": 0.586,
+   "total_seconds": 8.535,
+   "attempts": []
+  },
+  {
+   "id": "q088",
+   "question": "How many complaints were received on a Saturday or Sunday in 2025?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE EXTRACT(DOW FROM date_received) IN (6, 0) AND date_received >= '2025-01-01' AND date_received < '2026-01-01'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE EXTRACT(DOW FROM date_received) IN (6, 0) AND date_received >= '2025-01-01' AND date_received < '2026-01-01';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     757098
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10856,
+   "prompt_tokens": 5434,
+   "reply_tokens": 109,
+   "llm_seconds": 20.243,
+   "sql_seconds": 0.309,
+   "total_seconds": 20.889,
+   "attempts": [
+    {
+     "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01' AND date_received % 7 IN (6, 0);\n```",
+     "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2025-01-01' AND date_received < '2026-01-01' AND date_received % 7 IN (6, 0)",
+     "error_type": "execution_error",
+     "error": "Binder Error: No function matches the given name and argument types '%(DATE, INTEGER_LITERAL)'. You might need to add explicit type casts.\n\tCandidate functions:\n\t\"%\"(\"left\" TINYINT, \"right\" TINYINT, /) -> TINYINT\n\t\"%\"(\"left\" SMALLINT, \"right\" SMALLINT, /) -> SMALLINT\n\t\"%\"(\"left\" INTEGER, \"right\" INTEGER, /) -> INTEGER\n\t\"%\"(\"left\" BIGINT, \"right\" BIGINT, /) -> BIGINT\n\t\"%\"(\"left\" HUGEINT, \"right\" HUGEINT, /) -> HUGEINT\n\t\"%\"(\"left\" FLOAT, \"right\" FLOAT, /) -> FLOAT\n\t\"%\"(\"left\" DOUBLE, \"right\" DOUBLE, /) -> DOUBLE\n\t\"%\"(\"left\" DECIMAL, \"right\" DECIMAL, /) -> DECIMAL\n\t\"%\"(\"left\" UTINYINT, \"right\" UTINYINT, /) -> UTINYINT\n\t\"%\"(\"left\" USMALLINT, \"right\" USMALLINT, /) -> USMALLINT\n\t\"%\"(\"left\" UINTEGER, \"right\" UINTEGER, /) -> UINTEGER\n\t\"%\"(\"left\" UBIGINT, \"right\" UBIGINT, /) -> UBIGINT\n\t\"%\"(\"left\" UHUGEINT, \"right\" UHUGEINT, /) -> UHUGEINT\n\n\nLINE 3: ...eived >= '2025-01-01' AND date_received < '2026-01-01' AND date_received % 7 IN (6, 0)\n                                                                      ^^^^^^^^^^^^^^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q089",
+   "question": "What are the earliest and the latest dates on which a complaint was received?",
+   "categories": [
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT MIN(date_received) AS earliest_date, MAX(date_received) AS latest_date FROM fct_complaints",
+   "reply": "```sql\nSELECT MIN(date_received) AS earliest_date, MAX(date_received) AS latest_date FROM fct_complaints;\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "earliest_date",
+    "latest_date"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "2011-12-01",
+     "2026-11-09"
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10867,
+   "prompt_tokens": 2502,
+   "reply_tokens": 28,
+   "llm_seconds": 5.25,
+   "sql_seconds": 0.123,
+   "total_seconds": 5.637,
+   "attempts": []
+  },
+  {
+   "id": "q090",
+   "question": "How many complaints has Navient received?",
+   "categories": [
+    "count",
+    "company_name"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_company.company_name ILIKE '%navient%'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_company.company_name ILIKE '%navient%';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     43802
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10831,
+   "prompt_tokens": 2495,
+   "reply_tokens": 45,
+   "llm_seconds": 6.032,
+   "sql_seconds": 0.158,
+   "total_seconds": 6.446,
+   "attempts": []
+  },
+  {
+   "id": "q091",
+   "question": "How many complaints did PayPal receive in 2025?",
+   "categories": [
+    "count",
+    "company_name",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.date_received >= '2025-01-01' \nAND fct_complaints.date_received < '2026-01-01' \nAND dim_product.product = 'Money transfer, virtual currency, or money service' \nAND dim_product.sub_product = 'PayPal'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nWHERE fct_complaints.date_received >= '2025-01-01' \nAND fct_complaints.date_received < '2026-01-01' \nAND dim_product.product = 'Money transfer, virtual currency, or money service' \nAND dim_product.sub_product = 'PayPal';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10837,
+   "prompt_tokens": 2498,
+   "reply_tokens": 113,
+   "llm_seconds": 13.456,
+   "sql_seconds": 0.137,
+   "total_seconds": 13.844,
+   "attempts": []
+  },
+  {
+   "id": "q092",
+   "question": "How many complaints are about Coinbase?",
+   "categories": [
+    "count",
+    "company_name"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_product.product = 'Money transfer, virtual currency, or money service' AND dim_company.company_name ILIKE '%coinbase%'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_product.product = 'Money transfer, virtual currency, or money service' AND dim_company.company_name ILIKE '%coinbase%';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     9265
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10829,
+   "prompt_tokens": 2494,
+   "reply_tokens": 78,
+   "llm_seconds": 9.225,
+   "sql_seconds": 0.168,
+   "total_seconds": 9.641,
+   "attempts": []
+  },
+  {
+   "id": "q093",
+   "question": "How many credit card complaints has JPMorgan Chase received across all years?",
+   "categories": [
+    "count",
+    "company_name",
+    "renamed_category"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_product.product = 'Credit card' AND dim_company.company_name ILIKE '%JPMORGAN CHASE %'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_product ON fct_complaints.product_id = dim_product.product_id \nJOIN dim_company ON fct_complaints.company_id = dim_company.company_id \nWHERE dim_product.product = 'Credit card' AND dim_company.company_name ILIKE '%JPMORGAN CHASE %';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     48000
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10867,
+   "prompt_tokens": 2502,
+   "reply_tokens": 75,
+   "llm_seconds": 8.731,
+   "sql_seconds": 0.187,
+   "total_seconds": 9.167,
+   "attempts": []
+  },
+  {
+   "id": "q094",
+   "question": "What percentage of complaints from older Americans were closed with monetary relief?",
+   "categories": [
+    "rate",
+    "multi_value"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT CAST(SUM(CASE WHEN company_response = 'Closed with monetary relief' THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints WHERE is_older_american",
+   "reply": "SELECT CAST(SUM(CASE WHEN company_response = 'Closed with monetary relief' THEN 1.0 ELSE 0.0 END) AS REAL) * 100 / COUNT(*) FROM fct_complaints WHERE is_older_american",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "((CAST(sum(CASE  WHEN ((company_response = 'Closed with monetary relief')) THEN (1.0) ELSE 0.0 END) AS FLOAT) * 100) / count_star())"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     8.159337997436523
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10874,
+   "prompt_tokens": 2500,
+   "reply_tokens": 50,
+   "llm_seconds": 5.813,
+   "sql_seconds": 0.148,
+   "total_seconds": 6.203,
+   "attempts": []
+  },
+  {
+   "id": "q095",
+   "question": "How many different issues appear in complaints received in 2025?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(DISTINCT T2.issue) \nFROM fct_complaints AS T1 \nJOIN dim_issue AS T2 ON T1.issue_id = T2.issue_id \nWHERE T1.date_received >= '2025-01-01'",
+   "reply": "```sql\nSELECT COUNT(DISTINCT T2.issue) \nFROM fct_complaints AS T1 \nJOIN dim_issue AS T2 ON T1.issue_id = T2.issue_id \nWHERE T1.date_received >= '2025-01-01'\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count(DISTINCT T2.issue)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     88
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10854,
+   "prompt_tokens": 5100,
+   "reply_tokens": 82,
+   "llm_seconds": 9.985,
+   "sql_seconds": 0.248,
+   "total_seconds": 10.473,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(DISTINCT issue) FROM fct_complaints WHERE date_received >= '2025-01-01'",
+     "sql": "SELECT COUNT(DISTINCT issue) FROM fct_complaints WHERE date_received >= '2025-01-01'",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'issue' could not be resolved. Line: 1, Col: 27"
+    }
+   ]
+  },
+  {
+   "id": "q096",
+   "question": "How many complaints received in 2025 came from states in the South census region?",
+   "categories": [
+    "count",
+    "location",
+    "external_knowledge",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE date_received >= '2025-01-01' AND dim_location.region = 'South'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nJOIN dim_location ON fct_complaints.state_code = dim_location.state_code \nWHERE date_received >= '2025-01-01' AND dim_location.region = 'South';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     6976559
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10871,
+   "prompt_tokens": 5110,
+   "reply_tokens": 81,
+   "llm_seconds": 11.465,
+   "sql_seconds": 0.252,
+   "total_seconds": 11.966,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2025-01-01' AND region = 'South'",
+     "sql": "SELECT COUNT(*) FROM fct_complaints WHERE date_received >= '2025-01-01' AND region = 'South'",
+     "error_type": "unknown_column",
+     "error": "unknown column: Column 'region' could not be resolved. Line: 1, Col: 82"
+    }
+   ]
+  },
+  {
+   "id": "q097",
+   "question": "Which product had the highest percentage of complaints not responded to on time in 2025? Return the product and the percentage.",
+   "categories": [
+    "rate",
+    "ranking",
+    "time",
+    "boolean_text"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT dim_product.product, (count(*) filter (where not timely_response)::float / count(*)::float) * 100 FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE date_received >= '2025-01-01' GROUP BY dim_product.product ORDER BY (count(*) filter (where not timely_response)::float / count(*)::float) DESC LIMIT 1",
+   "reply": "SELECT dim_product.product, (count(*) filter (where not timely_response)::float / count(*)::float) * 100 FROM fct_complaints JOIN dim_product ON fct_complaints.product_id = dim_product.product_id WHERE date_received >= '2025-01-01' GROUP BY dim_product.product ORDER BY (count(*) filter (where not timely_response)::float / count(*)::float) DESC LIMIT 1;",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "product",
+    "((CAST(count_star() FILTER (WHERE (NOT timely_response)) AS FLOAT) / CAST(count_star() AS FLOAT)) * 100)"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     "Student loan",
+     30.960771560668945
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10917,
+   "prompt_tokens": 2512,
+   "reply_tokens": 91,
+   "llm_seconds": 12.766,
+   "sql_seconds": 0.181,
+   "total_seconds": 13.203,
+   "attempts": []
+  },
+  {
+   "id": "q098",
+   "question": "How many complaints have a malformed ZIP code, one that is neither five digits, nor masked as XXXXX, nor three digits followed by XX?",
+   "categories": [
+    "count",
+    "location",
+    "missing_values"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE zip_code NOT LIKE '%[0-9]{5}$' AND zip_code NOT LIKE '%[0-9]{3}-[0-9]{2}$' AND zip_code NOT LIKE '%[0-9]{3}$'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE zip_code NOT LIKE '%[0-9]{5}$' AND zip_code NOT LIKE '%[0-9]{3}-[0-9]{2}$' AND zip_code NOT LIKE '%[0-9]{3}$';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     17755733
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10923,
+   "prompt_tokens": 5205,
+   "reply_tokens": 127,
+   "llm_seconds": 17.775,
+   "sql_seconds": 0.354,
+   "total_seconds": 18.375,
+   "attempts": [
+    {
+     "reply": "SELECT COUNT(*) FROM fct_complaints WHERE zip_code NOT REGEXP '^[0-9]{5}$' AND zip_code NOT REGEXP '^[0-9]{3}-[0-9]{2}$' AND zip_code NOT REGEXP '^[0-9]{3}$'",
+     "sql": "SELECT COUNT(*) FROM fct_complaints WHERE zip_code NOT REGEXP '^[0-9]{5}$' AND zip_code NOT REGEXP '^[0-9]{3}-[0-9]{2}$' AND zip_code NOT REGEXP '^[0-9]{3}$'",
+     "error_type": "execution_error",
+     "error": "Parser Error: syntax error at or near \"REGEXP\"\n\nLINE 1: SELECT COUNT(*) FROM fct_complaints WHERE zip_code NOT REGEXP '^[0-9]{5}$' AND zip_code NOT REGEXP '^[0-9]{3}-...\n                                                               ^^^^^^"
+    }
+   ]
+  },
+  {
+   "id": "q099",
+   "question": "How many complaints were received between July 1, 2023 and June 30, 2024, inclusive?",
+   "categories": [
+    "count",
+    "time"
+   ],
+   "passed": true,
+   "error_type": null,
+   "detail": "exact",
+   "sql": "SELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2023-07-01' AND date_received <= '2024-06-30'",
+   "reply": "```sql\nSELECT COUNT(*) \nFROM fct_complaints \nWHERE date_received >= '2023-07-01' AND date_received <= '2024-06-30';\n```",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     1779265
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10874,
+   "prompt_tokens": 2511,
+   "reply_tokens": 40,
+   "llm_seconds": 6.321,
+   "sql_seconds": 0.15,
+   "total_seconds": 6.728,
+   "attempts": []
+  },
+  {
+   "id": "q100",
+   "question": "How many complaints received in 2025 are still in progress?",
+   "categories": [
+    "count",
+    "filter",
+    "time"
+   ],
+   "passed": false,
+   "error_type": "wrong_result",
+   "detail": "values differ",
+   "sql": "SELECT COUNT(*) FROM fct_complaints WHERE date_received = '2025-01-01' AND company_response = 'In progress'",
+   "reply": "SELECT COUNT(*) FROM fct_complaints WHERE date_received = '2025-01-01' AND company_response = 'In progress';",
+   "context_sha": "3713e715bb42",
+   "columns": [
+    "count_star()"
+   ],
+   "row_count": 1,
+   "rows_head": [
+    [
+     0
+    ]
+   ],
+   "expected_row_count": 1,
+   "prompt_chars": 10849,
+   "prompt_tokens": 2500,
+   "reply_tokens": 30,
+   "llm_seconds": 5.609,
+   "sql_seconds": 0.146,
+   "total_seconds": 6.03,
+   "attempts": []
+  }
+ ]
+}

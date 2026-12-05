@@ -2,6 +2,9 @@
 
 Run from the project root, then open http://localhost:8000:
     uv run chainlit run query/chat.py
+
+Pick the architecture and dataset with environment variables (defaults: s2_semantic_layer, full):
+    ARCHITECTURE=s0_raw_schema CFPB_DATASET=sample uv run chainlit run query/chat.py
 """
 
 import chainlit as cl

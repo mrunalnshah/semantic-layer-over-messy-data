@@ -9,18 +9,19 @@ dependencies = [
     "ollama",      # 2 llm
     "sqlglot",     # 2 sql_checker
     "chainlit",    # 2 chat UI
-    "pyyaml",      # 3 reads questions.yaml
-    "pytest",      # 3 benchmark
+    "pyyaml",      # 3 reads cases.yaml and architecture.yaml
+    "pytest",      # 3 smoke tests
 ]
 
-# Installs pipeline/ and query/ as packages, so `from query.ask import ask` works from
-# anywhere (Chainlit, pytest, promptfoo), not only when Python starts in the project root.
+# Installs pipeline/, query/ and architecture/ as packages, so `from query.ask import ask`
+# works from anywhere (Chainlit, pytest, promptfoo), not only when Python starts in the
+# project root.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["pipeline", "query"]
+packages = ["pipeline", "query", "architecture"]
 
 [tool.pytest.ini_options]
 testpaths = ["eval"]

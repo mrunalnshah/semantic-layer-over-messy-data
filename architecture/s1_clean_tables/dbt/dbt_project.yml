@@ -5,13 +5,13 @@
 #     -> int_complaints_mapped (view)          old product/sub-product/issue names -> current ones
 #     -> fct_complaints + dim_company, dim_product, dim_issue, dim_location   (tables)
 #
-# The marts and their meaning (descriptions, allowed values, metrics) are documented in
-# models/semantic_layer.yml, the file the query side reads.
+# Everything builds into this architecture's own DuckDB schema (s1_clean_tables),
+# next to the untouched raw_complaints in main. The marts and their meaning (descriptions,
+# allowed values, metrics) are documented in models/semantic_layer.yml, which
+# ../semantic_layer.py reads for the context.
 #
-# Run from the project root (dbt build = seeds + models + tests, in dependency order):
-#   uv run --directory pipeline/dbt dbt build
-# or run the whole pipeline (download -> load -> dbt build -> semantic layer check):
-#   uv run python -m pipeline
+# Build from the project root (seeds + models + tests, then the semantic layer check):
+#   uv run python -m pipeline --architecture s1_clean_tables
 name: cfpb
 version: "1.0.0"
 profile: cfpb

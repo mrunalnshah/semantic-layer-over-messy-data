@@ -1,0 +1,200 @@
+# The vague words in the benchmark's questions, and the one meaning each is given.
+#
+# Status: DRAFT, 2026-12-05. Drafted by Claude for Mrunal Shah, to be approved by Mrunal
+# and Mark before the benchmark's answers are final. Until then the answers in
+# eval/answers/ follow this draft.
+#
+# Why: real users say "last year", "serious" or "the big banks", and each could mean
+# several things. A question has one right answer only if the meaning is written down
+# once. Every case in eval/cases.yaml that uses one of these words lists it under
+# `needs`, and its gold SQL follows the meaning given here. The report shows accuracy on
+# those questions separately, because an architecture that hasn't been told a meaning
+# can't be expected to guess it.
+#
+# Rules that hold for every term:
+#   - Time windows count back from the last day in the data, never from today, so the
+#     answers stay the same whenever the benchmark runs on this snapshot. In gold SQL:
+#       WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+#     The current snapshot's last day is 2026-11-09.
+#   - A question that names no time covers all the data, as in the first 100 questions,
+#     except questions about serious complaints or rankings of companies by a share: those
+#     use the last 3 years (see last_3_years).
+#   - Companies are matched by the name CFPB files them under (Chase is JPMORGAN CHASE & CO.).
+#
+# Each term:
+#   says    how questions put it
+#   means   the meaning, with what it gives on the current snapshot
+#   sql     how gold SQL applies it (last_day is the day above, r the raw table)
+#   reads   the definitions tables it uses, if any (loaded into schema `definitions`)
+#   review  a choice the reviewers may want to make differently
+#
+# Changing a meaning: edit it here, change every gold SQL whose case `needs` it, then
+# refreeze the answers (eval/README.md says how). A change to a definitions table (a CSV)
+# changes the answers by itself, so freezing refuses until you pass --force.
+
+# --- time ----------------------------------------------------------------------------
+
+last_year:
+  says: [last year]
+  means: The calendar year before the one the data ends in. The data ends on 2026-11-09, so last year is 2025.
+  sql: year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+this_year:
+  says: [this year, so far this year]
+  means: The calendar year the data ends in, up to its last day. Now 2026-01-01 to 2026-11-09.
+  sql: year(CAST("Date received" AS DATE)) = year(last_day.d)
+
+same_period_last_year:
+  says: [by the same date last year, the same period last year]
+  means: Last year up to the same day of the year as the data's last day, now 2025-01-01 to 2025-11-09, so a year in progress is compared with the same stretch of the year before.
+  sql: year(CAST("Date received" AS DATE)) = year(last_day.d) - 1 AND CAST("Date received" AS DATE) <= last_day.d - INTERVAL 1 YEAR
+
+last_month:
+  says: [last month]
+  means: The last whole calendar month before the data's last day. Now October 2026; November 2026 has only 9 days of data.
+  sql: CAST("Date received" AS DATE) >= date_trunc('month', last_day.d) - INTERVAL 1 MONTH AND CAST("Date received" AS DATE) < date_trunc('month', last_day.d)
+
+recently:
+  says: [these days, lately, recently]
+  means: The 12 months up to the data's last day. Now 2025-11-10 to 2026-11-09.
+  sql: CAST("Date received" AS DATE) > last_day.d - INTERVAL 12 MONTH
+
+last_3_years:
+  says: [in the last 3 years, over the last 3 years, (no time named in a question about serious complaints or a ranking of companies by a share)]
+  means: The 3 years up to the data's last day, now 2023-11-10 to 2026-11-09. It is also the window when a question about serious complaints, or one ranking companies by a share, names no time, so companies are judged on how they do now, not in 2012.
+  sql: CAST("Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+  review: The default could be all years instead. 3 years keeps today's companies and today's product names (CFPB renamed products in 2017 and 2023).
+
+# --- severity ------------------------------------------------------------------------
+
+serious:
+  says: [serious, high-severity]
+  means: >
+    A complaint whose Issue and Sub-issue pair is rated high in issue_severity.csv: fraud
+    and scams, identity theft, unauthorized transactions, lost or stolen money, losing a
+    home or vehicle, property damage, illegal collection actions and false criminal
+    threats. 56 of the 442 pairs; 1.6% of the last 3 years' complaints.
+  sql: >
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue"
+    AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue" ... WHERE s.tier = 'high'
+  reads: [issue_severity]
+  review: The tiers themselves are a draft; definitions/README.md lists the choices to check first.
+
+most_serious_complaints:
+  says: [the most serious complaint, the most serious problems]
+  means: >
+    The serious (high-tier) Issue and Sub-issue pairs, the most often filed first. The
+    tiers don't rank complaints inside the high tier, so "the most serious complaints"
+    are the serious ones people file most. Answers give the Issue and the Sub-issue; one
+    pair when the question says "the most serious complaint", 3 when it says "problems"
+    or "complaints".
+  sql: WHERE s.tier = 'high' GROUP BY r."Issue", r."Sub-issue" ORDER BY count(*) DESC, r."Issue", r."Sub-issue"
+  reads: [issue_severity]
+
+worst_companies:
+  says: [the companies with the most serious complaints, worse, the riskiest, which companies have them]
+  means: >
+    Companies ranked by the share of their complaints that are serious (high tier),
+    highest first. Ties go to the higher medium share, then to more complaints, then by
+    name. Only companies with enough complaints count (company_rate_minimum). 3 companies
+    unless the question gives a number. A rate, not a count: a count would just rank the
+    biggest companies first.
+  sql: ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, company LIMIT 3
+  reads: [issue_severity]
+
+safest_companies:
+  says: [the safest, safe]
+  means: >
+    The other end of the same ranking: the lowest share of serious complaints first. Ties
+    go to the lower medium share, then to more complaints, then by name. Same minimum, and
+    3 companies unless the question gives a number.
+  sql: ORDER BY high_pct, medium_pct, complaints DESC, company LIMIT 3
+  reads: [issue_severity]
+
+no_product_named:
+  says: [(a question about the worst or safest companies that names no product)]
+  means: >
+    The companies are ranked within each of the 4 products with the most complaints in
+    the window, counting only products in which at least 1% of complaints are serious;
+    3 companies for each. How serious a company's complaints are depends mostly on what
+    it sells, so one ranking across all products would compare products, not companies.
+    A product with almost no serious complaints is left out, because its ranking would
+    rest on a few stray complaints. Now that leaves out credit reporting, the largest
+    product (3 serious complaints of 13.1 million in the last 3 years), and ranks debt
+    collection, credit cards, checking or savings accounts, and money transfers. Chosen
+    by Mrunal on 2026-12-05 (option B of eval/REVIEW.md).
+  sql: >
+    top_products = the 4 products with the most complaints in the window among those with
+    HAVING 100.0 * count(*) FILTER (WHERE tier = 'high') / count(*) >= 1;
+    row_number() OVER (PARTITION BY product ORDER BY ...) <= 3
+  reads: [issue_severity]
+
+company_rate_minimum:
+  says: [(any ranking of companies by a share)]
+  means: >
+    Only companies with at least 500 complaints in the window (and in the product, when
+    one is named) are ranked. Below that, a share swings on a few complaints: a company
+    with 3 complaints, 1 of them serious, would be 33% serious.
+  sql: HAVING count(*) >= 500
+
+# --- companies -----------------------------------------------------------------------
+
+big_banks:
+  says: [the big banks]
+  means: >
+    The four largest US banks by assets: JPMorgan Chase, Bank of America, Wells Fargo and
+    Citibank, filed as 'JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION',
+    'WELLS FARGO & COMPANY' and 'CITIBANK, N.A.'.
+  sql: >
+    "Company" IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION',
+    'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+  review: Capital One gets more complaints than Citibank (177,312 against 145,341, all years) but isn't one of the four by assets.
+
+credit_bureaus:
+  says: [the credit bureaus, the three credit bureaus]
+  means: >
+    Equifax, Experian and TransUnion, filed as 'EQUIFAX, INC.', 'Experian Information
+    Solutions Inc.' and 'TRANSUNION INTERMEDIATE HOLDINGS, INC.'. Together they get 79% of
+    all complaints (86% in 2025).
+  sql: >
+    "Company" IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.',
+    'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+
+# --- outcomes ------------------------------------------------------------------------
+
+money_back:
+  says: [money back, gave consumers money back]
+  means: >
+    The company's response is 'Closed with monetary relief'. A share of money back is out
+    of all the complaints in the group, including those still in progress. The value
+    'Closed with relief', used only in 2011 and 2012 (5,304 complaints), doesn't say the
+    relief was money, so it doesn't count.
+  sql: '"Company response to consumer" = ''Closed with monetary relief'''
+
+still_open:
+  says: [still waiting for a company response, still open, still in progress]
+  means: >
+    The company's response is 'In progress' (633,908 complaints). 'Untimely response'
+    (36,102) doesn't count: it is CFPB's record that the company missed the deadline, a
+    response status of its own.
+  sql: '"Company response to consumer" = ''In progress'''
+
+# --- topics --------------------------------------------------------------------------
+
+crypto:
+  says: [crypto, cryptocurrency, virtual currency]
+  means: >
+    The sub-product 'Virtual currency' (under 'Money transfer, virtual currency, or money
+    service', since April 2017; 22,595 complaints) or the old product 'Virtual currency'
+    (18 complaints, August 2014 to April 2017).
+  sql: ("Sub-product" = 'Virtual currency' OR "Product" = 'Virtual currency')
+
+scams:
+  says: [scams, scam complaints]
+  means: >
+    Complaints whose Issue and Sub-issue pair has the rule fraud_scam in
+    issue_severity.csv: the Issue 'Fraud or scam', and the Sub-issue 'Fraudulent loan'
+    under 'Getting a loan' or 'Getting a loan or lease'. Identity theft and unauthorized
+    transactions are serious too, but they are their own rules, not scams.
+  sql: WHERE s.rule = 'fraud_scam'
+  reads: [issue_severity]

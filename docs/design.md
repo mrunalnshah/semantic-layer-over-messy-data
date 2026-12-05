@@ -1,0 +1,436 @@
+# Design: the architecture, step by step
+
+What the system is meant to become, how it gets there one component at a time, where RAG fits, which tools each part uses, and how every step is measured. It is written for the whole team and for anyone new to the project. How the code is built today (modules, contracts, failure handling) is in [architecture.md](architecture.md).
+
+**The goal.** A small local LLM (Llama 3.2, 3B parameters) answers plain-English questions about the messy CFPB complaint data correctly. The questions range from simple counts ("How many complaints came from Texas?") to vague questions that ask several things at once ("What are the most serious complaints, which companies have them, and which are safe?"). Every number in an answer comes from SQL the system ran, never from the model's memory.
+
+**The method.** The design is built one component at a time. Each **step** is a folder in [architecture/](../architecture/README.md) that adds one component to the step before it (`builds_on:` in its `architecture.yaml`). The benchmark asks every step the same 150 questions, on the same frozen data, with the same model, so the report shows what each component gained or lost ([Metrics](#metrics)).
+
+**Reading the diagrams.** A **yellow** box is what that step adds. A **blue** cylinder is data. A plain box (Mermaid's default color) comes from an earlier step, and its label says which (for example "repair · s3"). The RAG step is **pink** in the finished design and in [where RAG is used](#where-rag-is-used).
+
+Contents: [the finished design](#the-finished-design) · [the steps at a glance](#the-steps-at-a-glance) · [step by step](#step-by-step) · [where RAG is used](#where-rag-is-used) · [tools](#tools) · [metrics](#metrics) · [open points](#open-points)
+
+## The finished design
+
+This is the system once every step is built (s9):
+
+```mermaid
+flowchart TB
+    Q(["question"]) --> PLAN["Plan the parts · s6<br/>one LLM call with JSON output:<br/>complete parts, in order, each in or out of scope"]
+    PLAN -->|"part out of scope"| WHY["Say why, in one line · s6"]
+    PLAN -->|"each part, in order"| LOOK
+    subgraph PART ["For each part"]
+        LOOK["Look up judgment words · s4<br/>code reads the approved definitions"] --> MATCH["Match names · s7 · RAG<br/>aliases and fuzzy matching;<br/>issue wording by embeddings, later"]
+        MATCH --> CTX["Build the context<br/>clean tables s1 · semantic layer s2 · meanings s4<br/>ready tables s5 · matched names s7 · examples s9"]
+        CTX --> LLM["Write SQL · s0<br/>Llama 3.2 3B on Ollama"]
+        LLM --> RUN["Check and run · s0<br/>SQLGlot checks it, DuckDB runs it"]
+        RUN -->|"can't run"| FIX["Repair once · s3<br/>the error goes back to the LLM"]
+        FIX --> LLM
+        RUN --> RES["Check the result · s8<br/>no rows, ties, odd sizes"]
+    end
+    RES -->|"next part; code passes on<br/>an earlier answer it needs"| LOOK
+    RES --> ANS["Build the answer · s6<br/>code: a table per part, the meanings used,<br/>caveats, flagged guesses"]
+    WHY --> ANS
+    ANS --> A(["answer"])
+    DEF[("definitions/<br/>approved meanings, severity")]:::store -.-> LOOK
+    IDX[("name index in DuckDB<br/>names, aliases, issue vectors")]:::store -.-> MATCH
+    DB[("DuckDB<br/>raw table, clean tables,<br/>ready tables, definitions")]:::store -.-> RUN
+    class MATCH rag
+    style PART fill:none,stroke:#94a3b8
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+    classDef rag fill:#fce7f3,stroke:#be185d,stroke-width:2px,color:#111
+```
+
+1. **Plan** (s6). One LLM call splits the question into complete, standalone parts, in order, and marks each part in or out of scope. Shared details ("in Texas") go into every part. Out of scope means "why" questions, predictions, advice, and anything that needs company size or the complaint text; such a part gets a one-line reason. Today the chat app's router makes that call for whole questions.
+2. **Each part** runs the same path:
+   - its judgment words get their approved meaning (s4);
+   - its company, product and issue words get the real names from the data (s7, the RAG step);
+   - the LLM writes one SQL query from the context;
+   - code checks the query and DuckDB runs it, with one repair try if it can't run (s3);
+   - code checks the result (s8).
+
+   A part that needs an earlier part's answer (the company it found, say) gets it from code.
+3. **Answer** (s6). Code, not the LLM, builds the answer from the result tables. It shows the meanings it used and CFPB's caveats, and labels any meaning that was guessed.
+
+The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts, and guesses a meaning for a word nobody has defined yet. Everything else is code, so every step can be scored on its own.
+
+## The steps at a glance
+
+```mermaid
+flowchart TB
+    subgraph BUILT ["Built and measured"]
+        direction LR
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"]
+    end
+    subgraph PLANNED ["Planned, in this order"]
+        direction LR
+        S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+    end
+    BUILT --> PLANNED
+    class S0,S1,S2,S3 built
+    class S4,S5,S6,S7,S8,S9 planned
+    style BUILT fill:none,stroke:#94a3b8
+    style PLANNED fill:none,stroke:#94a3b8
+    classDef built fill:#dcfce7,stroke:#15803d,color:#111
+    classDef planned fill:#f9fafb,stroke:#6b7280,stroke-dasharray:4 3,color:#111
+```
+
+| Step | Adds | Main tools | Measured by | Status |
+|---|---|---|---|---|
+| [s0](#s0-raw-schema-the-baseline) | The LLM writes SQL from the raw table's schema | Ollama, Llama 3.2 3B, SQLGlot, DuckDB | accuracy: the floor | built · 23% |
+| [s1](#s1-clean-tables) | A clean star schema, built by dbt | dbt-duckdb | accuracy against s0 | built · 34% |
+| [s2](#s2-semantic-layer) | What every table and column means, allowed values, 15 metrics, a glossary | dbt's YAML | accuracy against s1 | built · 55% |
+| [s3](#s3-sql-repair) | SQL that can't run goes back to the LLM once, with the error | Ollama, a second chat turn | accuracy against s2; repairs that worked | built · 64% |
+| [s4](#s4-definitions) | Approved meanings for judgment words; an unknown word gets a labeled guess | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; terms found | planned |
+| [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | planned |
+| [s6](#s6-question-plan) | Complete parts, in order, scope per part; code builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | planned |
+| [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | DuckDB fuzzy matching, aliases; embeddings later | names matched; company and nickname questions | planned |
+| [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
+| [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
+
+Scores are for the first 100 questions (full data, llama3.2, 2026-12-05); the re-test on all 150 replaces them. The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+
+## Step by step
+
+Each step's diagram shows the whole path at that step, with what it adds in yellow.
+
+### s0: Raw schema (the baseline)
+
+```mermaid
+flowchart LR
+    Q(["question"]) --> CTX["context<br/>CREATE TABLE raw_complaints"]:::added
+    CTX --> LLM["LLM writes SQL<br/>Llama 3.2 3B"]:::added
+    LLM --> CHK["check SQL<br/>SQLGlot"]:::added
+    CHK --> RUN["run SQL<br/>DuckDB, read-only"]:::added
+    RUN --> A(["answer"])
+    RAW[("raw_complaints<br/>every column text")]:::store -.-> CTX
+    RAW -.-> RUN
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** the whole query path. The LLM sees one `CREATE TABLE` for `raw_complaints`: the CSV's 15 columns, all text, under their own names, and nothing else.
+- **Why:** the floor. Whatever s0 answers right, the LLM manages with no help, so what a later step scores above s0 is what that step is worth.
+- **Tools:** Ollama runs Llama 3.2 3B at temperature 0 with seed 42 and an 8k context. SQLGlot checks that the SQL is one read query on known tables and columns. DuckDB runs it read-only, with a 120-second limit.
+- **Status:** built ([s0_raw_schema](../architecture/s0_raw_schema/)). 23% on the first 100 questions.
+
+### s1: Clean tables
+
+```mermaid
+flowchart LR
+    RAW[("raw_complaints")]:::store --> DBT["dbt build<br/>13 cleaning rules, rename seeds,<br/>55 data tests"]:::added
+    DBT --> STAR[("clean star schema<br/>fct_complaints + 4 dimensions")]:::added
+    Q(["question"]) --> CTX["context<br/>CREATE TABLEs: names, types, keys"]:::added
+    STAR -.-> CTX
+    CTX --> LLM["LLM writes SQL"] --> CHK["check SQL"] --> RUN["run SQL"] --> A(["answer"])
+    STAR -.-> RUN
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** clean data. dbt applies 13 rules: real types, blanks as NULL, states and ZIPs fixed, Yes/No as booleans, and products and issues renamed in 2017 and 2023 mapped to today's names. It then models a star schema: `fct_complaints` plus company, product, issue and location dimensions. The LLM sees the five tables' names, types and keys.
+- **Why:** one wide table of text, whose categories were renamed twice, is hard to query correctly.
+- **Tools:** dbt-duckdb, with 4 seeds and 55 data tests ([docs/data.md](data.md) lists every rule).
+- **Status:** built by Mark ([s1_clean_tables](../architecture/s1_clean_tables/)). 34%, +11 points over s0. It won 18 questions and lost 7, only just beyond noise.
+
+### s2: Semantic layer
+
+```mermaid
+flowchart LR
+    SL["semantic layer<br/>descriptions, allowed values,<br/>15 metrics, glossary"]:::added --> CTX
+    STAR[("clean star schema · s1")]:::store -.-> CTX
+    Q(["question"]) --> CTX["context<br/>s1's CREATE TABLEs + their meaning"]
+    CTX --> LLM["LLM writes SQL"] --> CHK["check SQL"] --> RUN["run SQL"] --> A(["answer"])
+    STAR -.-> RUN
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** the meaning of s1's tables in the prompt: what each table and column holds, every allowed value of each category column, 15 business metrics as fixed SQL, and a glossary of business terms. The tables are s1's, so s2 minus s1 is the semantic layer's value alone.
+- **Why:** it stops the model from inventing names and formulas. The prompt grows to about 2,500 tokens, well inside the 8k window.
+- **Tools:** the semantic layer is YAML inside dbt (`semantic_layer.yml`). dbt tests check that the allowed values the model is told are the ones the data holds.
+- **Status:** built by Mark ([s2_semantic_layer](../architecture/s2_semantic_layer/)). 55%, +21 points over s1 (26 won, 5 lost). One tweak is planned for after the re-test: the context says the database "holds a random sample of the complaints", but it holds every complaint.
+
+### s3: SQL repair
+
+```mermaid
+flowchart LR
+    Q(["question"]) --> CTX["context · s2"] --> LLM["LLM writes SQL"] --> CHK["check SQL"] --> RUN["run SQL"] --> A(["answer"])
+    CHK -->|"no SQL, won't parse,<br/>unknown table or column"| FIX["repair: the error goes back<br/>as the next turn of the chat, once"]:::added
+    RUN -->|"DuckDB error, timeout"| FIX
+    FIX --> LLM
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+```
+
+- **Adds:** one repair try. When the SQL can't be used, the error goes back to the LLM as the next turn of the same chat, and it writes the SQL again. A result that runs but is wrong is never retried: only the gold answer could tell, and the system doesn't have it.
+- **Why:** in s2's run, 20 of its 45 failures were SQL that never ran.
+- **Tools:** a shared pipeline switch (`repair: 1` in `architecture.yaml`), so any later step can turn it on.
+- **Status:** built by Mrunal ([s3_sql_repair](../architecture/s3_sql_repair/)). 64%, +9 points over s2. 20 questions went to repair, 15 of them ran afterwards, and 9 came back right. None of s2's right answers was lost.
+
+### s4: Definitions
+
+```mermaid
+flowchart LR
+    Q(["question"]) --> LOOK["look up judgment words<br/>code, not the LLM"]:::added
+    DEF[("definitions/<br/>approved meanings")]:::store -.-> LOOK
+    LOOK -->|"defined: the meaning<br/>and its SQL"| CTX["context · s2<br/>+ the meanings"]
+    LOOK -->|"not defined"| GUESS["the LLM guesses a meaning,<br/>labeled as a guess"]:::added
+    GUESS --> CTX
+    GUESS -.-> REV[("review list<br/>for Mrunal and Mark")]:::added
+    CTX --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"] --> A(["answer<br/>names the meanings used"])
+    DEFS[("schema definitions")]:::store -.-> RUN
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** before the SQL is written, code looks up the question's judgment words ("serious", "safest", "last year", "the big banks") in the approved definitions. Those are [definitions/terms.yaml](../definitions/terms.yaml) (18 terms) and the severity table. Each meaning goes into the prompt with the SQL that applies it, and the SQL may read the `definitions` tables.
+  - A judgment word with no definition gets a meaning guessed by the LLM. The answer labels it as a guess, and the word goes to a review list that Mrunal and Mark approve, edit or drop. An approval is a commit.
+- **Why:** "serious" and "safe" have no column in the data. People decide what they mean, and the model must not invent it. 48 of the 50 real-user questions need a definition.
+- **Tools:** Python for the lookup (each term's phrases and aliases). DuckDB holds the definitions in schema `definitions`, which the pipeline loads with a fingerprint. Ollama makes the labeled guess.
+- **Status:** planned. s0 to s3 can't read the definitions, so the report's gap between questions that need a definition and those that don't is what s4 should close.
+
+### s5: Ready tables
+
+```mermaid
+flowchart LR
+    STAR[("clean star schema · s1")]:::store --> DBT5["dbt build<br/>tables for the hard words"]:::added
+    DEF[("definitions")]:::store --> DBT5
+    DBT5 --> READY[("ready tables<br/>e.g. each complaint's severity,<br/>company shares per product")]:::added
+    Q(["question"]) --> LOOK["look up words · s4"] --> CTX["context · s2, s4<br/>+ the ready tables"]
+    READY -.-> CTX
+    CTX --> LLM["LLM writes short SQL"] --> RUN["check and run<br/>repair · s3"] --> A(["answer"])
+    READY -.-> RUN
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** dbt tables that precompute what the hard words need. For example, each complaint with its severity tier, and each company's share of serious complaints per product over the last 3 years, with the 500-complaint minimum. The LLM then writes one short query.
+- **Why:** ranking companies by serious complaints takes about 8 SQL steps: join the severity table, keep the last 3 years, apply the minimum, compute the shares, rank within each product. A 3B model can't write that reliably.
+- **Tools:** dbt-duckdb, with the severity table as a source.
+- **Status:** planned. The exact tables are chosen when s5 is built, from the definitions, never from benchmark questions.
+
+### s6: Question plan
+
+```mermaid
+flowchart TB
+    Q(["question"]) --> PLAN["plan the parts<br/>one LLM call with JSON output:<br/>complete parts, in order, each in or out of scope"]:::added
+    PLAN -->|"out of scope"| WHY["one-line reason"]:::added
+    PLAN -->|"in scope"| P
+    subgraph EACH ["each part, in order"]
+        P["part"] --> LOOK["look up words · s4"] --> CTX["context · s2, s5"] --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"]
+    end
+    RUN -->|"a later part needs this answer:<br/>code puts it in"| P
+    RUN --> BUILD["build the answer<br/>code: a table per part, meanings,<br/>caveats, flagged guesses"]:::added
+    WHY --> BUILD
+    BUILD --> A(["answer"])
+    style EACH fill:none,stroke:#94a3b8
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+```
+
+- **Adds:** one LLM call turns the question into complete, standalone parts, in order, each marked in or out of scope. Each part runs the whole path on its own, and a part that needs an earlier part's answer gets it from code. Code builds the answer from the result tables. An LLM summary is optional, and code checks its numbers against the results.
+- **Why:** users ask several things at once, parts can depend on each other or be out of scope, and small models invent numbers when they summarize.
+- **A fixed plan, not an agent:** a 3B model picks the wrong tools or loops, and a fixed path can be scored step by step.
+- **Tools:** Ollama's structured output (a JSON schema, as the router already uses); Python builds the answer.
+- **Status:** planned. From s6 on, each run file also records the plan.
+
+| A user asks | The plan |
+|---|---|
+| "What is the most serious complaints, which company, which safe?" | 3 parts: which complaint types are serious; which companies have the highest share of them; which have the lowest ("safe" is reworded) |
+| "In Texas, which bank has the most serious complaints and which the fewest?" | 2 parts, both limited to Texas |
+| "Which company had the most serious complaints, and how often did it give money back?" | Part 2 waits for part 1's company, which code puts into it |
+| "Which company is safest, and why?" | Part 1 is answered; "why" gets a one-line reason instead of an answer |
+| "Which bank is the riskiest?" | "Riskiest" isn't defined: a labeled guess, sent for review (s4) |
+
+### s7: Name matching, the RAG step
+
+```mermaid
+flowchart TB
+    Q(["question"]) --> PLAN["plan · s6<br/>also lists each part's company,<br/>product and issue words"]
+    PLAN --> LOOK
+    subgraph EACH ["each part"]
+        LOOK["look up words · s4"] --> MATCH["match names: RAG<br/>aliases and fuzzy matching;<br/>issue wording by embeddings, later"]:::added
+        MATCH -->|"the real names, or none"| CTX["context · s2, s5<br/>+ the matched names"]
+        CTX --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"]
+    end
+    IDX[("name index in DuckDB<br/>company and product names, aliases,<br/>issue texts with vectors")]:::added -.-> MATCH
+    RUN --> BUILD["build the answer · s6"] --> A(["answer"])
+    style EACH fill:none,stroke:#94a3b8
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+```
+
+- **Adds:** for each part, the plan lists the words that name a company, product or issue. Code matches them to the real names in the data and puts the matches into that part's prompt.
+  - Company and product names use an alias list ("Chase", "BofA") and fuzzy matching.
+  - Issue wording ("they charged me for a debt I don't owe") uses embeddings, later.
+- **Why:** users write "BofA"; the data says 'BANK OF AMERICA, NATIONAL ASSOCIATION'. s2's lists of allowed values already cut invented names in failed SQL from 27 (s1) to 2, and matching handles the nicknames. Names are looked up only when the plan lists them, so "safe" never matches 'Safe Harbor Funding LLC'.
+- **Tools:** DuckDB's `jaro_winkler_similarity` for fuzzy matching. For issue wording, an embedding model and DuckDB's cosine similarity. The name index lives in DuckDB, so there is no vector database.
+- **Status:** planned. Details: [where RAG is used](#where-rag-is-used).
+
+### s8: Result checks
+
+```mermaid
+flowchart TB
+    Q(["question"]) --> PLAN["plan · s6"] --> LOOK
+    subgraph EACH ["each part"]
+        LOOK["look up words · s4<br/>match names · s7"] --> CTX["context"] --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"]
+        RUN --> RES["check the result<br/>no rows? ties at the cut-off?<br/>odd sizes?"]:::added
+    end
+    RES -->|"looks right"| BUILD["build the answer · s6"]
+    RES -->|"suspicious"| ACT["retry or caveat<br/>decided when s8 is built"]:::added
+    ACT --> BUILD
+    BUILD --> A(["answer"])
+    style EACH fill:none,stroke:#94a3b8
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+```
+
+- **Adds:** code checks each part's result before the answer is built. It looks for no rows (a misspelled name?), ties at the cut-off (two banks tied at 100% on time for a "top 1"), and odd sizes (a "top 3" with 1 row, a share over 100%).
+- **Why:** SQL that runs can still be wrong. Only the gold answer can tell for sure, but these signs are common and need no gold.
+- **Tools:** Python.
+- **Status:** planned. What a suspicious result triggers (a retry like repair, a caveat in the answer, or both) is decided when s8 is built.
+
+### s9: Worked examples
+
+```mermaid
+flowchart LR
+    EX[("worked examples<br/>a few fixed questions with their SQL,<br/>never benchmark questions")]:::added -.-> CTX
+    Q(["question"]) --> PLAN["plan · s6"] --> LOOK["look up words · s4<br/>match names · s7"] --> CTX["context<br/>+ the examples"]
+    CTX --> LLM["LLM writes SQL"] --> RUN["check and run · s3<br/>check the result · s8"] --> BUILD["build the answer · s6"] --> A(["answer"])
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+```
+
+- **Adds:** a few fixed examples in the prompt: questions with the SQL that answers them on this step's tables.
+- **Why:** small models copy examples well. The examples are never benchmark questions, or the benchmark would measure memory.
+- **Tools:** the prompt (`prompt.txt` or the context).
+- **Status:** planned. It costs prompt size, so the report weighs its gain against tokens and seconds.
+
+## Where RAG is used
+
+RAG (retrieval-augmented generation) means searching a store for the facts a question needs and adding them to the LLM's prompt. In this design it is used in **one place**: s7's name matching, for each part of a question (decided 2026-12-05, [context.md](../context.md#decisions)).
+
+```mermaid
+flowchart TB
+    PLAN["plan · s6<br/>lists each part's words that name<br/>a company, a product or an issue"]
+    PLAN --> NAMES
+    PLAN --> ISSUES
+    subgraph NAMES ["company and product words, e.g. 'Chase', 'BofA'"]
+        direction LR
+        AL["alias list<br/>'BofA' is BANK OF AMERICA,<br/>NATIONAL ASSOCIATION"] -->|"no alias"| FZ["fuzzy matching<br/>jaro_winkler_similarity over<br/>every company and product name"]
+    end
+    subgraph ISSUES ["issue words, later, e.g. 'a debt I don't owe'"]
+        direction LR
+        EMB["embedding<br/>of the words"] --> COS["cosine similarity with<br/>the 442 Issue and Sub-issue texts"]
+    end
+    IDX[("name index in DuckDB<br/>names, aliases, issue texts with vectors")]:::store -.-> NAMES
+    IDX -.-> ISSUES
+    NAMES --> TOP["the real names: an alias, or the closest<br/>names above a cut-off; or none"]
+    ISSUES --> TOP
+    TOP --> CTX["added to that part's prompt<br/>as names that exist in the data"]
+    class AL,FZ,EMB,COS rag
+    style NAMES fill:none,stroke:#94a3b8
+    style ISSUES fill:none,stroke:#94a3b8
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+    classDef rag fill:#fce7f3,stroke:#be185d,stroke-width:2px,color:#111
+```
+
+| What the LLM needs | How it gets it | Retrieved? |
+|---|---|---|
+| Real company and product names (s7) | the alias list, then fuzzy matching over every name in the data: the closest names above a cut-off, or none | **yes** |
+| Real issue wording (s7, later) | the words' embedding, compared with the 442 Issue and Sub-issue texts by cosine similarity | **yes** |
+| Meanings of judgment words (s4) | code looks up each term's phrases in definitions/terms.yaml | no: an exact lookup |
+| Tables, columns, metrics, glossary (s1, s2) | the whole semantic layer, the same in every prompt (about 2,500 tokens, inside the 8k window) | no: no schema retrieval for now |
+| Worked examples (s9) | a few fixed examples, the same for every question | no |
+| Complaint text | not used: out of scope, and this export has no narratives | no |
+
+- **Which parts go through RAG** is still open ([context.md](../context.md#open-questions), question 10). Proposed: the plan lists each part's company, product and issue words, and only those are matched. A part with none skips matching. That needs no extra LLM call, and the benchmark can score it: a part whose gold SQL names nothing should match nothing.
+- **The index lives in DuckDB:** company and product names with their aliases, and the issue texts with their vectors.
+- **Embeddings come last.** Aliases and fuzzy matching are tried first. The embedding model is chosen at s7, with two switchable backends:
+  - an Ollama embedding model;
+  - a sentence-transformers model, which also needs PyTorch.
+
+  Each run records the backend it used, and each download needs Mrunal's OK.
+- **Finding nothing can be right.** A part that names no company should match none, and that counts as correct.
+
+## Tools
+
+| Tool | Used for | Steps | Status |
+|---|---|---|---|
+| Python 3.12 and uv | all the code; locked dependencies | all | in use |
+| DuckDB | one database file per dataset; runs every query read-only, with a time limit. From s7 it also holds the name index: fuzzy matching (`jaro_winkler_similarity`) and vector search (cosine similarity), both built in | all; s7 | in use |
+| dbt (dbt-duckdb) | cleaning and the star schema (s1), ready tables (s5); data tests that check what the model is told | s1, s5 | in use |
+| SQLGlot | checks the LLM's SQL before it runs: one read query, on known tables and columns | all | in use |
+| Ollama with Llama 3.2 3B | writes SQL, repairs it (s3), guesses undefined words (s4), plans the parts with JSON output (s6). Temperature 0, seed 42, 8k context; reloaded before each step in the benchmark, so replies repeat | all | in use |
+| An embedding model | issue wording (s7, later): an Ollama embedding model or a sentence-transformers model (needs PyTorch). Not chosen yet; each download needs Mrunal's OK | s7 | planned |
+| PyYAML | reads the cases, `architecture.yaml` and `terms.yaml` | all | in use |
+| pytest | smoke checks; never gated on a score | | in use |
+| GitHub Actions | CI on every push: the 500-row sample with `llama3.2:1b` | | in use |
+| Chainlit | the chat app | | in use |
+| promptfoo (needs Node.js 20+) | optional viewer for saved runs | | in use |
+| Mermaid | the diagrams in these docs (GitHub draws them) | | in use |
+
+Not used, on purpose: no vector database (DuckDB holds the vectors), no agent framework (the plan is fixed code), and no hosted tracing (Langfuse was dropped on 2026-12-05, because the run files already record every prompt, reply, SQL and verdict, in git).
+
+## Metrics
+
+### The score: execution accuracy
+
+The share of questions whose result matches the frozen gold answer. A question with several parts passes only when every part does. Results are compared on their values, never on the SQL, because the same answer can be written many ways, and each step queries its own tables while the gold SQL reads the raw table. The check is lenient about presentation (column names, column order, extra columns, row order unless the question asks for one) and strict about values. A percentage never matches a fraction, decimals match to one part in a million, and NULL and NaN both mean "no value". The rules are in [eval/README.md](../eval/README.md).
+
+### What the report shows today
+
+[results/REPORT.md](../results/REPORT.md), regenerated after every run:
+
+| Measure | What it tells |
+|---|---|
+| Accuracy, against the baseline and against the step it builds on | the headline, and what each component added |
+| Won, lost and the noise check | which questions a step gained and lost against the one before, and whether the change could be luck (below) |
+| Accuracy by question set | messy data (100) and real users (50); with and without a written-down definition; one part or several, and every part counted on its own |
+| Accuracy by category | e.g. `renamed_category`, `company_name`, `judgment` |
+| Why answers failed | one failure type per wrong answer: `no_sql`, `parse_error`, `unknown_column`, `execution_error`, `timeout`, `wrong_result`, `missing_parts`, ... |
+| Valid SQL | the share of SQL that ran, right or wrong |
+| Repair | questions sent to repair, those whose SQL then ran, and those that came back right |
+| Cost | median seconds per question, mean tokens in and out |
+| Question by question | every verdict, with the questions where steps disagree marked |
+
+### Judging a step
+
+Decided by Mrunal on 2026-12-05. **Accuracy decides** which step is built on. A small gain can still be luck: with 150 questions, one question is 0.7 points. So the report also compares each step with the step it builds on, question by question:
+- **won**: right now and wrong before;
+- **lost**: wrong now and right before;
+- the **chance of luck**, from McNemar's exact test on the won and lost questions.
+
+Under 5%, the change is **beyond noise**. Otherwise it is **within noise**: the step may still be built on, but the gain isn't claimed as progress. The same check runs on every tweak in "Tweaks over time".
+
+On the first 100 questions:
+
+| Step | Change | Won | Lost | Chance of luck | Verdict |
+|---|--:|--:|--:|--:|---|
+| s1 against s0 | +11 pts | 18 | 7 | 4.3% | beyond noise, only just |
+| s2 against s1 | +21 pts | 26 | 5 | < 0.1% | beyond noise |
+| s3 against s2 | +9 pts | 9 | 0 | 0.4% | beyond noise |
+
+By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
+
+### Component metrics, planned with their steps
+
+Accuracy says whether a step helped. A component metric says whether the component did its own job, which shows where to look when it didn't.
+
+| Step | Component metric | Its gold |
+|---|---|---|
+| s4 | terms found: precision and recall of the definitions looked up, against each question's `needs`; guesses flagged | `needs` in cases.yaml (exists) |
+| s5 | accuracy on judgment questions, and how long the SQL is | |
+| s6 | the plan: the right number of parts, each part answered, scope right | the parts in cases.yaml (exist); out-of-scope cases (to add) |
+| s7 | names matched: precision and recall against the names in each part's gold SQL; nothing matched when the gold names nothing | the names in the gold SQL (to extract) |
+| s8 | wrong answers flagged (caught) against right answers flagged (false alarms) | the verdicts (exist) |
+| s9 | the gain against the longer prompt's tokens and seconds | |
+
+From s6 on, the run files also record each step's output (the parts, the matched names), so these can be scored.
+
+**Cost** is reported, not used to decide: seconds and tokens per question today, and the number of LLM calls per question when s6 adds a call for the plan and one per part.
+
+## Open points
+
+Decided when each step is built:
+- **s4:** how a judgment word that nobody has defined is spotted (it needs the LLM; s6's plan could list such words).
+- **s4 and s5:** the severity table is keyed by the raw Issue and Sub-issue, while s1's tables hold today's names after the renames. s1's intermediate views keep the raw names, so the bridge exists.
+- **s7:** where the alias list lives, the fuzzy-matching cut-off, how many names go into the prompt, and which embedding model (each download needs Mrunal's OK).
+- **s7:** which parts go through RAG ([open question 10](../context.md#open-questions)).
+- **s8:** what a suspicious result triggers: a retry, a caveat, or both.

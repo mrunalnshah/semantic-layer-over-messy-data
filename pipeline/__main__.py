@@ -1,63 +1,80 @@
-"""Runs the whole data pipeline with one command:
+"""Runs the whole data pipeline for one dataset with one command:
 
-    download (if needed) -> load a random sample into DuckDB -> dbt build -> check the semantic layer
+    download (full dataset, if missing) -> load raw_complaints -> load the definitions
+    (definitions/*.csv, into schema `definitions`) -> build each architecture's tables
+    (dbt build, into its own schema) -> run each architecture's checks
 
 Run from the project root:
-    uv run python -m pipeline                          # 1,000,000-row sample of data/complaints.csv
-    uv run python -m pipeline --refresh                # download today's CFPB file first
-    uv run python -m pipeline --rows 10000             # small, fast database
-    uv run python -m pipeline --csv data/sample.csv    # use a given CSV, no download (CI does this)
+    uv run python -m pipeline                                   # dataset "full": all of data/complaints.csv
+    uv run python -m pipeline --dataset sample                  # CI: the committed 500-row sample
+    uv run python -m pipeline --architecture s1_clean_tables   # just one architecture
+    uv run python -m pipeline --rebuild                         # rebuild even if nothing changed
+    uv run python -m pipeline --refresh                         # download a new CFPB snapshot first
 
-Each step can still be run on its own: `python -m pipeline.download`, `python -m
-pipeline.load`, `dbt build` in pipeline/dbt, `python -m pipeline.semantic_layer`.
-Stops at the first failing step with a non-zero exit code.
+Loading and building are skipped when already current (same CSV; same dbt project on the
+same data), so rerunning is cheap. Stops at the first failing step with exit code 1.
 """
 
 import argparse
-import os
-import subprocess
 import sys
-from pathlib import Path
 
-from pipeline import download, load, semantic_layer
-
-DBT_DIR = Path(__file__).resolve().parent / "dbt"
+import architecture
+from pipeline import build, datasets, definitions, download, load
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download, load, model and check the CFPB data.")
-    parser.add_argument("--csv", type=Path, help="use this CSV instead of downloading (default: data/complaints.csv)")
-    parser.add_argument("--refresh", action="store_true", help="download a new CFPB snapshot even if one exists")
-    parser.add_argument("--rows", type=int, default=load.DEFAULT_ROWS, help=f"rows to sample (default: {load.DEFAULT_ROWS:,})")
-    parser.add_argument("--seed", type=int, default=load.DEFAULT_SEED, help=f"sample seed (default: {load.DEFAULT_SEED})")
+    parser = argparse.ArgumentParser(description="Download, load, build and check the CFPB data.")
+    parser.add_argument("--dataset", choices=list(datasets.DATASETS), help="default: $CFPB_DATASET or full")
+    parser.add_argument("--architecture", "-a", action="append", choices=architecture.names(),
+                        help="build only this architecture (repeatable; default: all)")
+    parser.add_argument("--refresh", action="store_true", help="download a new CFPB snapshot (full dataset only)")
+    parser.add_argument("--reload", action="store_true", help="reload raw_complaints even if the CSV is unchanged")
+    parser.add_argument("--rebuild", action="store_true", help="rebuild architectures even if they are current")
     args = parser.parse_args()
+    dataset = datasets.get(args.dataset)
+    archs = [architecture.load(name) for name in (args.architecture or architecture.names())]
 
-    _step("1/4 Download")
-    csv_path = args.csv or download.download(refresh=args.refresh)
+    _step(f"1/5 Data for dataset '{dataset.name}'")
+    if dataset.name == "full" and (args.refresh or not dataset.csv_path.exists()):
+        download.download(refresh=args.refresh)
+    else:
+        print(f"Using {dataset.csv_path}")
 
-    _step(f"2/4 Load a random sample of up to {args.rows:,} rows into DuckDB")
-    print(f"Loaded {load.load(csv_path, args.rows, args.seed):,} rows into {load.DB_PATH}")
+    _step("2/5 Load raw_complaints (untouched, every column text)")
+    print(f"{load.load(dataset, force=args.reload or args.refresh):,} rows in {dataset.db_path}")
 
-    _step("3/4 dbt build (seeds, models, tests)")
-    # dbt runs as a child process from its own folder; CFPB_DB_PATH tells profiles.yml the
-    # absolute database path, so it doesn't depend on where this command was started.
-    env = {**os.environ, "CFPB_DB_PATH": str(load.DB_PATH)}
-    dbt_build = [sys.executable, "-c", "from dbt.cli.main import cli; cli()", "build"]  # this venv's dbt, any OS
-    if subprocess.call(dbt_build, cwd=DBT_DIR, env=env) != 0:
-        print("dbt build failed: see the errors above (full log: pipeline/dbt/logs/dbt.log).")
+    _step("3/5 Load the definitions (definitions/*.csv, schema definitions)")
+    print(f"definitions {definitions.load(dataset)}: {', '.join(definitions.tables())}")
+
+    _step("4/5 Build each architecture's tables")
+    built = set()
+    for arch in archs:
+        owner = arch.table_owner
+        if owner is None:
+            print(f"{arch.name}: queries raw_complaints, nothing to build")
+        elif owner.name in built:
+            print(f"{arch.name}: uses {owner.name}'s tables (above)")
+        else:
+            try:
+                did_build = build.ensure_built(arch, dataset, force=args.rebuild)
+            except build.BuildError as error:
+                print(error)
+                return 1
+            built.add(owner.name)
+            print(f"{arch.name}: {'built' if did_build else 'up to date'} (schema {owner.name})")
+
+    _step("5/5 Check each architecture")
+    failed = False
+    for arch in archs:
+        problems = arch.validate(arch.database(dataset))
+        for problem in problems:
+            print(f"  {arch.name} PROBLEM: {problem}")
+        failed |= bool(problems)
+        if not problems:
+            print(f"{arch.name}: OK")
+    if failed:
         return 1
-
-    _step("4/4 Check the semantic layer against the database")
-    from query.executor import run  # the read-only executor the LLM's SQL uses, too
-
-    layer = semantic_layer.load()
-    problems = semantic_layer.validate(layer, run)
-    for problem in problems:
-        print("  PROBLEM:", problem)
-    if problems:
-        return 1
-    print(f"OK: {len(layer.tables)} tables, {len(layer.metrics)} metrics. Start the chat with: "
-          "uv run chainlit run query/chat.py")
+    print(f"\nReady. Benchmark: uv run python eval/run.py --dataset {dataset.name}")
     return 0
 
 

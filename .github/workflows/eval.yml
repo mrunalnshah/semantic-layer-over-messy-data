@@ -1,6 +1,9 @@
-# Reruns the whole system on every push: sample CSV → DuckDB → dbt build → semantic layer
-# check → pytest → promptfoo.
-# Uses the committed 500-row sample and the 1B Llama, so a run takes minutes.
+# Reruns the whole system on every push, on the committed 500-row sample with the 1B Llama:
+# load sample.csv and the definitions -> build every architecture -> pytest smoke checks ->
+# a short benchmark run.
+# CI checks that nothing is broken; it doesn't produce research numbers (those come from
+# local runs on the full dataset, committed under results/). Its own run is uploaded as an
+# artifact and never committed.
 name: eval
 
 on:
@@ -11,14 +14,11 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     env:
+      CFPB_DATASET: sample
       LLM_MODEL: llama3.2:1b
-      PROMPTFOO_FAILED_TEST_EXIT_CODE: "0"  # a low score is a result, not a broken build
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
 
       - name: Install dependencies
         run: uv sync --locked  # fails if uv.lock is out of date with pyproject.toml
@@ -30,12 +30,20 @@ jobs:
           timeout 60 sh -c 'until curl -sf http://localhost:11434/api/tags > /dev/null; do sleep 1; done'
           ollama pull "$LLM_MODEL"
 
-      - name: "Stage 1: build the database from the sample"
-        # load -> dbt build (seeds, models, data tests) -> semantic layer check; no download
-        run: uv run python -m pipeline --csv data/sample.csv
+      - name: "Stage 1: load the sample and the definitions, build every architecture"
+        # load -> definitions -> dbt build per architecture (seeds, models, data tests) -> architecture checks
+        run: uv run python -m pipeline --dataset sample
 
-      - name: "Stage 3: pytest benchmark"
+      - name: "Stage 3: smoke checks (scoring rule, cases, frozen answers, architectures, end to end)"
         run: uv run pytest eval -s
 
-      - name: "Stage 3: promptfoo scores"
-        run: uv run python eval/run_promptfoo.py eval
+      - name: "Stage 3: short benchmark run (first 10 cases, every architecture)"
+        run: uv run python eval/run.py --dataset sample --model "$LLM_MODEL" --limit 10 --results-dir "$RUNNER_TEMP/results" --note "CI ${GITHUB_SHA::7}"
+
+      - name: Upload the CI run and its report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-sample-run
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore

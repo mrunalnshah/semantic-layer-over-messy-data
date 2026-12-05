@@ -1,0 +1,12 @@
+# s3: s2 plus one repair try: unusable SQL goes back to the LLM with the error.
+title: Semantic layer + SQL repair
+author: Mrunal Shah
+summary: >
+  The same tables and context as s2 (clean star schema plus the semantic layer). When the
+  LLM's SQL can't be used (no SQL, doesn't parse, unknown table or column, DuckDB error,
+  timeout), it gets the error back once and writes the SQL again. The difference from s2
+  is the value of one repair try alone.
+tables: s1_clean_tables
+builds_on: s2_semantic_layer
+pipeline:
+  repair: 1

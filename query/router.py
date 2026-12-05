@@ -7,7 +7,8 @@ Two paths:
 
 The LLM makes the call (llm.classify), because "is this about the data?" is a judgment
 about meaning, not keywords. Only an empty message is decided without it. The router is
-the same in every setup, so it doesn't bias the comparison between them.
+the same for every architecture, and the benchmark skips it (every case is a data
+question), so it can't bias the comparison between them.
 """
 
 from query import llm

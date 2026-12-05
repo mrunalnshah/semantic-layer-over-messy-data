@@ -4,11 +4,11 @@
 # One file, three readers:
 #   - dbt:   descriptions become docs; data_tests are run by `dbt build` (so the allowed
 #            values and join keys written here are *checked* against the data, not hoped).
-#   - query/context_builder.py (via pipeline/semantic_layer.py): turns this file into the
-#            prompt context for the "semantic" setup. The "clean" setup uses only the
-#            table and column names (and keys); the "raw" setup ignores this file.
-#   - pipeline/semantic_layer.py validate: checks every table/column named here exists
-#            in DuckDB and every metric's SQL runs (part of `python -m pipeline`).
+#   - the context (architecture/s1_clean_tables/context.py, via ../semantic_layer.py):
+#            s1 ("clean") shows only the table and column names and keys; s2 ("semantic",
+#            architecture/s2_semantic_layer) turns the whole file into prompt context.
+#   - semantic_layer.validate: checks every table/column named here exists in DuckDB and
+#            every metric's SQL runs (run by the pipeline after each build).
 #
 # What the context builder reads, and how:
 #   model description               -> a comment above CREATE TABLE
