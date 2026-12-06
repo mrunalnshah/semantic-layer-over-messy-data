@@ -34,8 +34,8 @@ models:
           CFPB Consumer Complaint Database: complaints from US consumers about financial
           products and services (credit reports, debt collection, credit cards, mortgages,
           bank accounts, loans, money transfers), each forwarded by the CFPB to the
-          company for a response. The database holds a random sample of the complaints
-          received since December 2011. About 80% of complaints are about credit reporting
+          company for a response. The database holds every complaint received since
+          December 2011. About 80% of complaints are about credit reporting
           and name one of the three credit bureaus.
 
         # Business metrics, each a fixed SQL aggregate over fct_complaints (no alias).

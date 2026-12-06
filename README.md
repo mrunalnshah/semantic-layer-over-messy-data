@@ -56,7 +56,7 @@ The **benchmark** ([eval/](eval/README.md)) asks every step the same questions, 
 
 The vague words have one written-down meaning each, in [definitions/](definitions/README.md).
 
-**Status:** steps s0 to s3 are built, and so are the pipeline, the query path and the benchmark. On the first 100 questions they score 23%, 34%, 55% and 64% ([results/REPORT.md](results/REPORT.md)).
+**Status:** steps s0 to s4 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40% and 40% ([results/REPORT.md](results/REPORT.md)).
 - The 50 real-user questions and their definitions are drafts, awaiting review ([eval/REVIEW.md](eval/REVIEW.md)).
 - Next: re-test s0 to s3 on all 150, then build s4 (definitions).
 
@@ -112,6 +112,7 @@ To add your own architecture, copy [architecture/_template/](architecture/_templ
 | [Benchmark](eval/README.md) | How is it measured? Cases, datasets, scoring, failure types, running, the report |
 | [Results](results/REPORT.md) | Which architecture wins, by category, with every run's history |
 | [Design](docs/design.md) | What are we building? The finished design, a diagram of every step, where RAG is used, the tools, the metrics |
+| [Plan](docs/plan.md) | What's left, and in what order? The iterations to December 8, the rules, the schedule, the deck and the report |
 | [System](docs/architecture.md) | How is the code built? Diagrams and module contracts |
 | [Evaluation design](docs/evaluation.md) | The experiment in one page |
 | [Data](docs/data.md) | What was messy, and how did s1 clean it? |

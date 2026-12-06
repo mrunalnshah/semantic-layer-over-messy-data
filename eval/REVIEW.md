@@ -1,6 +1,6 @@
 # Benchmark v2: review list
 
-> **For Mrunal and Mark, drafted by Claude on 2026-12-05.** Nothing here is final until you approve it. For now the frozen answers in [answers/](answers/) follow these drafts, so s0 to s3 can be re-tested as soon as you are happy. If you change a definition or a gold SQL, the answers are refrozen first (two commands, under [After the review](#after-the-review)).
+> **For Mrunal and Mark, drafted by Claude on 2026-12-05.** **Frozen as drafted on 2026-12-05** for the December 8 deadline (Mrunal's decision, [docs/plan.md](../docs/plan.md)). The frozen answers in [answers/](answers/) follow these drafts and stay as they are. Your review comments become notes for the report's limits and future work, because a change now would split the results into groups that can't be compared ([After the review](#after-the-review)).
 
 ## What changed
 
@@ -157,7 +157,9 @@ In the table, a question with several parts has a row per part, with the part sp
 
 ## After the review
 
-If you change a definition or a gold SQL (a tier in the severity table, for example), refreeze. Freezing refuses a changed definitions table without `--force`:
+Until December 8, write each review comment down for the report's limits and future work; don't change a definition or a gold SQL.
+
+After December 8, a change (a tier in the severity table, for example) needs a refreeze, and then every step must run again. Freezing refuses a changed definitions table without `--force`:
 
 ```bash
 uv run python -m pipeline                              # reloads definitions/
@@ -166,12 +168,6 @@ uv run python eval/freeze.py --dataset sample --force
 CFPB_DATASET=sample uv run pytest eval -k "not end_to_end"
 ```
 
-Then re-test s0 to s3 on all 150 questions (about 70 minutes; the 100 took 46 to 49):
-
-```bash
-uv run python eval/run.py --note "benchmark v2: 150 questions, definitions approved"
-```
+The order of work to December 8 is in [docs/plan.md](../docs/plan.md). First, s2's out-of-date sentence is fixed ([s2's README](../architecture/s2_semantic_layer/README.md#points-to-review)) and s0 to s3 run once on all 150 questions. Then s4 to s9 are built, with one run each.
 
 The report keeps the earlier runs on the 100 questions as a separate group, and adds a table of accuracy by question set. It also compares each step with the step it builds on, question by question, and marks a change that luck could explain as "within noise".
-
-s0 to s3 are unchanged for the re-test, so their replies to the first 100 questions should mostly repeat the earlier runs. After it, s2's out-of-date about paragraph is fixed as a tweak with its own run of s2 and s3 ([s2's README](../architecture/s2_semantic_layer/README.md#points-to-review)). Then s4 (definitions) can be built and measured against them.

@@ -8,8 +8,9 @@ sources:
     tables:
       - name: raw_complaints
         description: >
-          A random sample of the CFPB Consumer Complaint Database CSV, one row per
-          complaint, every column stored as text under its original CSV name.
+          The CFPB Consumer Complaint Database CSV as loaded (every complaint, or a
+          sample for quick checks), one row per complaint, every column stored as text
+          under its original CSV name.
         columns:
           - name: Complaint ID
             quote: true   # the raw name has a space, so tests must quote it

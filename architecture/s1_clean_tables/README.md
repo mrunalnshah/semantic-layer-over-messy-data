@@ -24,7 +24,7 @@ flowchart LR
 
 ## Results
 
-On the first 100 questions (full data, llama3.2, 2026-12-05): **34%**, +11 points over s0, with 88% of its SQL running. Question by question it won 18 and lost 7 against s0, so the gain is only just beyond noise (a 4.3% chance of luck; see [results/REPORT.md](../../results/REPORT.md)). The re-test on all 150 questions replaces these numbers.
+On all 150 questions (full data, llama3.2, run `20261206T002331Z`): **22.7%** (34 of 150), +6.7 points over s0, with 80% of its SQL running. That is 30% on the first 100 questions and 8% on the 50 real-user questions. Question by question it won 17 and lost 7 against s0, which is **within noise** (a 6.4% chance of luck), so the gain isn't claimed as progress. It is still built on, because accuracy decides that ([docs/design.md](../../docs/design.md#judging-a-step)). Every number: [results/REPORT.md](../../results/REPORT.md).
 
 ## What the LLM sees
 

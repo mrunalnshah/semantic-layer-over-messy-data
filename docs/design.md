@@ -60,15 +60,15 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"]
     end
     subgraph PLANNED ["Planned, in this order"]
         direction LR
-        S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+        S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
     BUILT --> PLANNED
-    class S0,S1,S2,S3 built
-    class S4,S5,S6,S7,S8,S9 planned
+    class S0,S1,S2,S3,S4 built
+    class S5,S6,S7,S8,S9 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -77,18 +77,18 @@ flowchart TB
 
 | Step | Adds | Main tools | Measured by | Status |
 |---|---|---|---|---|
-| [s0](#s0-raw-schema-the-baseline) | The LLM writes SQL from the raw table's schema | Ollama, Llama 3.2 3B, SQLGlot, DuckDB | accuracy: the floor | built · 23% |
-| [s1](#s1-clean-tables) | A clean star schema, built by dbt | dbt-duckdb | accuracy against s0 | built · 34% |
-| [s2](#s2-semantic-layer) | What every table and column means, allowed values, 15 metrics, a glossary | dbt's YAML | accuracy against s1 | built · 55% |
-| [s3](#s3-sql-repair) | SQL that can't run goes back to the LLM once, with the error | Ollama, a second chat turn | accuracy against s2; repairs that worked | built · 64% |
-| [s4](#s4-definitions) | Approved meanings for judgment words; an unknown word gets a labeled guess | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; terms found | planned |
+| [s0](#s0-raw-schema-the-baseline) | The LLM writes SQL from the raw table's schema | Ollama, Llama 3.2 3B, SQLGlot, DuckDB | accuracy: the floor | built · 16% |
+| [s1](#s1-clean-tables) | A clean star schema, built by dbt | dbt-duckdb | accuracy against s0 | built · 23% |
+| [s2](#s2-semantic-layer) | What every table and column means, allowed values, 15 metrics, a glossary | dbt's YAML | accuracy against s1 | built · 34% |
+| [s3](#s3-sql-repair) | SQL that can't run goes back to the LLM once, with the error | Ollama, a second chat turn | accuracy against s2; repairs that worked | built · 40% |
+| [s4](#s4-definitions) | Approved meanings for judgment words, looked up by code | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; words found | built · 40% |
 | [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | planned |
 | [s6](#s6-question-plan) | Complete parts, in order, scope per part; code builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | planned |
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | DuckDB fuzzy matching, aliases; embeddings later | names matched; company and nickname questions | planned |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
 
-Scores are for the first 100 questions (full data, llama3.2, 2026-12-05); the re-test on all 150 replaces them. The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -112,7 +112,7 @@ flowchart LR
 - **Adds:** the whole query path. The LLM sees one `CREATE TABLE` for `raw_complaints`: the CSV's 15 columns, all text, under their own names, and nothing else.
 - **Why:** the floor. Whatever s0 answers right, the LLM manages with no help, so what a later step scores above s0 is what that step is worth.
 - **Tools:** Ollama runs Llama 3.2 3B at temperature 0 with seed 42 and an 8k context. SQLGlot checks that the SQL is one read query on known tables and columns. DuckDB runs it read-only, with a 120-second limit.
-- **Status:** built ([s0_raw_schema](../architecture/s0_raw_schema/)). 23% on the first 100 questions.
+- **Status:** built ([s0_raw_schema](../architecture/s0_raw_schema/)). 16% on the 150 questions: 22% on the first 100 and 4% on the real-user questions.
 
 ### s1: Clean tables
 
@@ -131,7 +131,7 @@ flowchart LR
 - **Adds:** clean data. dbt applies 13 rules: real types, blanks as NULL, states and ZIPs fixed, Yes/No as booleans, and products and issues renamed in 2017 and 2023 mapped to today's names. It then models a star schema: `fct_complaints` plus company, product, issue and location dimensions. The LLM sees the five tables' names, types and keys.
 - **Why:** one wide table of text, whose categories were renamed twice, is hard to query correctly.
 - **Tools:** dbt-duckdb, with 4 seeds and 55 data tests ([docs/data.md](data.md) lists every rule).
-- **Status:** built by Mark ([s1_clean_tables](../architecture/s1_clean_tables/)). 34%, +11 points over s0. It won 18 questions and lost 7, only just beyond noise.
+- **Status:** built by Mark ([s1_clean_tables](../architecture/s1_clean_tables/)). 23%, +7 points over s0. It won 17 questions and lost 7, within noise (a 6.4% chance of luck).
 
 ### s2: Semantic layer
 
@@ -149,7 +149,7 @@ flowchart LR
 - **Adds:** the meaning of s1's tables in the prompt: what each table and column holds, every allowed value of each category column, 15 business metrics as fixed SQL, and a glossary of business terms. The tables are s1's, so s2 minus s1 is the semantic layer's value alone.
 - **Why:** it stops the model from inventing names and formulas. The prompt grows to about 2,500 tokens, well inside the 8k window.
 - **Tools:** the semantic layer is YAML inside dbt (`semantic_layer.yml`). dbt tests check that the allowed values the model is told are the ones the data holds.
-- **Status:** built by Mark ([s2_semantic_layer](../architecture/s2_semantic_layer/)). 55%, +21 points over s1 (26 won, 5 lost). One tweak is planned for after the re-test: the context says the database "holds a random sample of the complaints", but it holds every complaint.
+- **Status:** built by Mark ([s2_semantic_layer](../architecture/s2_semantic_layer/)). 34%, +11 points over s1 (27 won, 10 lost, beyond noise). Before its run, the context's "random sample" sentence was fixed to say the database holds every complaint.
 
 ### s3: SQL repair
 
@@ -163,31 +163,32 @@ flowchart LR
 ```
 
 - **Adds:** one repair try. When the SQL can't be used, the error goes back to the LLM as the next turn of the same chat, and it writes the SQL again. A result that runs but is wrong is never retried: only the gold answer could tell, and the system doesn't have it.
-- **Why:** in s2's run, 20 of its 45 failures were SQL that never ran.
+- **Why:** in s2's first run, 20 of its 45 failures were SQL that never ran.
 - **Tools:** a shared pipeline switch (`repair: 1` in `architecture.yaml`), so any later step can turn it on.
-- **Status:** built by Mrunal ([s3_sql_repair](../architecture/s3_sql_repair/)). 64%, +9 points over s2. 20 questions went to repair, 15 of them ran afterwards, and 9 came back right. None of s2's right answers was lost.
+- **Status:** built by Mrunal ([s3_sql_repair](../architecture/s3_sql_repair/)). 40%, +6 points over s2. 43 questions went to repair, 29 of them ran afterwards, and 9 came back right. None of s2's right answers was lost. It gets 3 of the 50 real-user questions right: 48 of them need a definition, which s4 adds.
 
 ### s4: Definitions
 
 ```mermaid
 flowchart LR
     Q(["question"]) --> LOOK["look up judgment words<br/>code, not the LLM"]:::added
-    DEF[("definitions/<br/>approved meanings")]:::store -.-> LOOK
-    LOOK -->|"defined: the meaning<br/>and its SQL"| CTX["context · s2<br/>+ the meanings"]
-    LOOK -->|"not defined"| GUESS["the LLM guesses a meaning,<br/>labeled as a guess"]:::added
-    GUESS --> CTX
-    GUESS -.-> REV[("review list<br/>for Mrunal and Mark")]:::added
-    CTX --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"] --> A(["answer<br/>names the meanings used"])
-    DEFS[("schema definitions")]:::store -.-> RUN
+    DEF[("definitions/terms.yaml<br/>approved meanings")]:::store -.-> LOOK
+    LOOK -->|"each word found:<br/>its meaning and SQL"| CTX["context · s2<br/>+ the meanings"]:::added
+    CTX --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"] --> A(["answer"])
+    DEFS[("schema definitions<br/>the severity table")]:::store -.-> RUN
     classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
     classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
 ```
 
-- **Adds:** before the SQL is written, code looks up the question's judgment words ("serious", "safest", "last year", "the big banks") in the approved definitions. Those are [definitions/terms.yaml](../definitions/terms.yaml) (18 terms) and the severity table. Each meaning goes into the prompt with the SQL that applies it, and the SQL may read the `definitions` tables.
-  - A judgment word with no definition gets a meaning guessed by the LLM. The answer labels it as a guess, and the word goes to a review list that Mrunal and Mark approve, edit or drop. An approval is a commit.
+- **Adds:** before the SQL is written, code looks up the question's judgment words ("serious", "safest", "last year", "the big banks") in the approved definitions, [definitions/terms.yaml](../definitions/terms.yaml) (18 terms). Each meaning goes into the prompt with SQL that applies it to s1's tables. When a word needs the severity rating, the prompt also shows that table, and the SQL may read the `definitions` schema.
+  - Some words bring others, as terms.yaml defines them. "The safest" is defined through "serious", a ranking of companies needs the 500-complaint minimum, and serious complaints with no time named use the last 3 years.
+  - A judgment word that nobody has defined isn't looked up here. s6's plan lists the question's vague words, so the labeled guess comes with s6 (decided 2026-12-05).
 - **Why:** "serious" and "safe" have no column in the data. People decide what they mean, and the model must not invent it. 48 of the 50 real-user questions need a definition.
-- **Tools:** Python for the lookup (each term's phrases and aliases). DuckDB holds the definitions in schema `definitions`, which the pipeline loads with a fingerprint. Ollama makes the labeled guess.
-- **Status:** planned. s0 to s3 can't read the definitions, so the report's gap between questions that need a definition and those that don't is what s4 should close.
+- **Tools:** Python for the lookup (each term's phrases, as whole words). DuckDB holds the definitions in schema `definitions`, which the pipeline loads with a fingerprint.
+- **Status:** built by Mrunal ([s4_definitions](../architecture/s4_definitions/)). 40%, the same as s3: 6 won and 6 lost, within noise.
+  - On the 48 questions that need a definition it got 5 right, against s3's 3. All 5 are simple, one-part questions ("last month", "crypto", "still open", "last year"). Severity and ranking questions: 0 of 19, as for s3. Several parts: 0 of 13 (s3: 1).
+  - The main new failure: the SQL for a time word reads `last_day.d`, the data's last day, from a `WITH last_day` query. The model often kept `last_day.d` but dropped the `WITH` or the join it needs (9 queries). On those 48 questions, unknown columns rose from 6 to 22.
+  - Before the run, the lookup found exactly the right words for 144 of the 150 questions and missed none. Each word's SQL for s1's tables keeps the same complaints as its approved SQL, except "serious" before 2018 (see open points).
 
 ### s5: Ready tables
 
@@ -207,7 +208,7 @@ flowchart LR
 - **Adds:** dbt tables that precompute what the hard words need. For example, each complaint with its severity tier, and each company's share of serious complaints per product over the last 3 years, with the 500-complaint minimum. The LLM then writes one short query.
 - **Why:** ranking companies by serious complaints takes about 8 SQL steps: join the severity table, keep the last 3 years, apply the minimum, compute the shares, rank within each product. A 3B model can't write that reliably.
 - **Tools:** dbt-duckdb, with the severity table as a source.
-- **Status:** planned. The exact tables are chosen when s5 is built, from the definitions, never from benchmark questions.
+- **Status:** planned. The exact tables are chosen when s5 is built, from the definitions, never from benchmark questions. s4's run adds one input: the model drops the join that a time word's SQL needs, so ready-made time windows may help as much as the severity tables.
 
 ### s6: Question plan
 
@@ -227,7 +228,7 @@ flowchart TB
     classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
 ```
 
-- **Adds:** one LLM call turns the question into complete, standalone parts, in order, each marked in or out of scope. Each part runs the whole path on its own, and a part that needs an earlier part's answer gets it from code. Code builds the answer from the result tables. An LLM summary is optional, and code checks its numbers against the results.
+- **Adds:** one LLM call turns the question into complete, standalone parts, in order, each marked in or out of scope. The plan also lists the question's vague words: one without an approved definition gets a meaning guessed by the LLM, labeled as a guess in the answer, and goes to a review list that Mrunal and Mark approve, edit or drop. Each part runs the whole path on its own, and a part that needs an earlier part's answer gets it from code. Code builds the answer from the result tables. An LLM summary is optional, and code checks its numbers against the results.
 - **Why:** users ask several things at once, parts can depend on each other or be out of scope, and small models invent numbers when they summarize.
 - **A fixed plan, not an agent:** a 3B model picks the wrong tools or loops, and a fixed path can be scored step by step.
 - **Tools:** Ollama's structured output (a JSON schema, as the router already uses); Python builds the answer.
@@ -239,7 +240,7 @@ flowchart TB
 | "In Texas, which bank has the most serious complaints and which the fewest?" | 2 parts, both limited to Texas |
 | "Which company had the most serious complaints, and how often did it give money back?" | Part 2 waits for part 1's company, which code puts into it |
 | "Which company is safest, and why?" | Part 1 is answered; "why" gets a one-line reason instead of an answer |
-| "Which bank is the riskiest?" | "Riskiest" isn't defined: a labeled guess, sent for review (s4) |
+| "Which bank is the most trustworthy?" | "Trustworthy" isn't defined: a labeled guess, sent for review |
 
 ### s7: Name matching, the RAG step
 
@@ -260,7 +261,8 @@ flowchart TB
 
 - **Adds:** for each part, the plan lists the words that name a company, product or issue. Code matches them to the real names in the data and puts the matches into that part's prompt.
   - Company and product names use an alias list ("Chase", "BofA") and fuzzy matching.
-  - Issue wording ("they charged me for a debt I don't owe") uses embeddings, later.
+  - Issue wording ("they charged me for a debt I don't owe") uses embeddings, later: future work after December 8 ([plan.md](plan.md)).
+  - The nickname list lives in `architecture/s7_name_matching/aliases.csv`, written for the largest companies by complaint count, never from benchmark questions (decided 2026-12-05).
 - **Why:** users write "BofA"; the data says 'BANK OF AMERICA, NATIONAL ASSOCIATION'. s2's lists of allowed values already cut invented names in failed SQL from 27 (s1) to 2, and matching handles the nicknames. Names are looked up only when the plan lists them, so "safe" never matches 'Safe Harbor Funding LLC'.
 - **Tools:** DuckDB's `jaro_winkler_similarity` for fuzzy matching. For issue wording, an embedding model and DuckDB's cosine similarity. The name index lives in DuckDB, so there is no vector database.
 - **Status:** planned. Details: [where RAG is used](#where-rag-is-used).
@@ -275,7 +277,7 @@ flowchart TB
         RUN --> RES["check the result<br/>no rows? ties at the cut-off?<br/>odd sizes?"]:::added
     end
     RES -->|"looks right"| BUILD["build the answer · s6"]
-    RES -->|"suspicious"| ACT["retry or caveat<br/>decided when s8 is built"]:::added
+    RES -->|"suspicious"| ACT["retry once,<br/>then a caveat"]:::added
     ACT --> BUILD
     BUILD --> A(["answer"])
     style EACH fill:none,stroke:#94a3b8
@@ -285,7 +287,7 @@ flowchart TB
 - **Adds:** code checks each part's result before the answer is built. It looks for no rows (a misspelled name?), ties at the cut-off (two banks tied at 100% on time for a "top 1"), and odd sizes (a "top 3" with 1 row, a share over 100%).
 - **Why:** SQL that runs can still be wrong. Only the gold answer can tell for sure, but these signs are common and need no gold.
 - **Tools:** Python.
-- **Status:** planned. What a suspicious result triggers (a retry like repair, a caveat in the answer, or both) is decided when s8 is built.
+- **Status:** planned. A suspicious result goes back to the LLM once with the warning, like repair. If it still looks wrong, the answer carries a caveat (decided 2026-12-05).
 
 ### s9: Worked examples
 
@@ -342,7 +344,7 @@ flowchart TB
 
 - **Which parts go through RAG** is still open ([context.md](../context.md#open-questions), question 10). Proposed: the plan lists each part's company, product and issue words, and only those are matched. A part with none skips matching. That needs no extra LLM call, and the benchmark can score it: a part whose gold SQL names nothing should match nothing.
 - **The index lives in DuckDB:** company and product names with their aliases, and the issue texts with their vectors.
-- **Embeddings come last.** Aliases and fuzzy matching are tried first. The embedding model is chosen at s7, with two switchable backends:
+- **Embeddings come last**, after December 8 ([plan.md](plan.md)). Aliases and fuzzy matching are tried first. The embedding model is chosen at s7, with two switchable backends:
   - an Ollama embedding model;
   - a sentence-transformers model, which also needs PyTorch.
 
@@ -357,7 +359,7 @@ flowchart TB
 | DuckDB | one database file per dataset; runs every query read-only, with a time limit. From s7 it also holds the name index: fuzzy matching (`jaro_winkler_similarity`) and vector search (cosine similarity), both built in | all; s7 | in use |
 | dbt (dbt-duckdb) | cleaning and the star schema (s1), ready tables (s5); data tests that check what the model is told | s1, s5 | in use |
 | SQLGlot | checks the LLM's SQL before it runs: one read query, on known tables and columns | all | in use |
-| Ollama with Llama 3.2 3B | writes SQL, repairs it (s3), guesses undefined words (s4), plans the parts with JSON output (s6). Temperature 0, seed 42, 8k context; reloaded before each step in the benchmark, so replies repeat | all | in use |
+| Ollama with Llama 3.2 3B | writes SQL, repairs it (s3), plans the parts with JSON output and guesses undefined words (s6). Temperature 0, seed 42, 8k context; reloaded before each step in the benchmark, so replies repeat | all | in use |
 | An embedding model | issue wording (s7, later): an Ollama embedding model or a sentence-transformers model (needs PyTorch). Not chosen yet; each download needs Mrunal's OK | s7 | planned |
 | PyYAML | reads the cases, `architecture.yaml` and `terms.yaml` | all | in use |
 | pytest | smoke checks; never gated on a score | | in use |
@@ -399,15 +401,25 @@ Decided by Mrunal on 2026-12-05. **Accuracy decides** which step is built on. A 
 
 Under 5%, the change is **beyond noise**. Otherwise it is **within noise**: the step may still be built on, but the gain isn't claimed as progress. The same check runs on every tweak in "Tweaks over time".
 
-On the first 100 questions:
+On the 150 questions:
 
 | Step | Change | Won | Lost | Chance of luck | Verdict |
 |---|--:|--:|--:|--:|---|
-| s1 against s0 | +11 pts | 18 | 7 | 4.3% | beyond noise, only just |
-| s2 against s1 | +21 pts | 26 | 5 | < 0.1% | beyond noise |
-| s3 against s2 | +9 pts | 9 | 0 | 0.4% | beyond noise |
+| s1 against s0 | +6.7 pts | 17 | 7 | 6.4% | within noise |
+| s2 against s1 | +11.3 pts | 27 | 10 | 0.8% | beyond noise |
+| s3 against s2 | +6.0 pts | 9 | 0 | 0.4% | beyond noise |
+| s4 against s3 | +0.0 pts | 6 | 6 | 100% | within noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
+
+### The order effect
+
+Measured in s4's run (2026-12-05). A reply can depend on the question asked just before it, not only on its own prompt. The likely cause: Ollama reuses its work on the previous prompt (its prompt cache), and that work comes out very slightly different when the previous prompt differs.
+- s4 sends exactly s3's prompt for the 102 questions without a defined word. But the questions run in order, and from q040 on, some questions before them got a different prompt.
+- Before q040, all 39 questions with s3's prompt got s3's exact SQL. After it, 22 of 58 got different SQL, and 4 verdicts flipped: 1 won, 3 lost.
+- The same questions in the same order give the same answers. s4's first run, stopped at question 110 when a reply never ended, and its full run wrote the same SQL for all of the first 109 questions.
+
+So some of a step's won and lost questions aren't caused by its change. The noise check treats them like any other flip. Starting every question from a clean state would remove the effect, but each run would take about 70 minutes longer, and s4 to s9 would be measured differently from s0 to s3. Decided on 2026-12-05: keep the method, and report the effect as a limit.
 
 ### Component metrics, planned with their steps
 
@@ -415,9 +427,9 @@ Accuracy says whether a step helped. A component metric says whether the compone
 
 | Step | Component metric | Its gold |
 |---|---|---|
-| s4 | terms found: precision and recall of the definitions looked up, against each question's `needs`; guesses flagged | `needs` in cases.yaml (exists) |
+| s4 | terms found: precision and recall of the definitions looked up, against each question's `needs` | `needs` in cases.yaml (exists) |
 | s5 | accuracy on judgment questions, and how long the SQL is | |
-| s6 | the plan: the right number of parts, each part answered, scope right | the parts in cases.yaml (exist); out-of-scope cases (to add) |
+| s6 | the plan: the right number of parts, each part answered, scope right; guesses flagged | the parts in cases.yaml (exist); out-of-scope cases (to add) |
 | s7 | names matched: precision and recall against the names in each part's gold SQL; nothing matched when the gold names nothing | the names in the gold SQL (to extract) |
 | s8 | wrong answers flagged (caught) against right answers flagged (false alarms) | the verdicts (exist) |
 | s9 | the gain against the longer prompt's tokens and seconds | |
@@ -428,9 +440,12 @@ From s6 on, the run files also record each step's output (the parts, the matched
 
 ## Open points
 
-Decided when each step is built:
-- **s4:** how a judgment word that nobody has defined is spotted (it needs the LLM; s6's plan could list such words).
-- **s4 and s5:** the severity table is keyed by the raw Issue and Sub-issue, while s1's tables hold today's names after the renames. s1's intermediate views keep the raw names, so the bridge exists.
-- **s7:** where the alias list lives, the fuzzy-matching cut-off, how many names go into the prompt, and which embedding model (each download needs Mrunal's OK).
-- **s7:** which parts go through RAG ([open question 10](../context.md#open-questions)).
-- **s8:** what a suspicious result triggers: a retry, a caveat, or both.
+Decided on 2026-12-05, for the plan to December 8 ([plan.md](plan.md)):
+- **s4:** a judgment word that nobody has defined is spotted by s6's plan, which lists the question's vague words. s4 looks up only defined words.
+- **s7:** the nickname list lives in `architecture/s7_name_matching/aliases.csv`. Embeddings for issue wording are future work, so no embedding model is chosen yet.
+- **s8:** a suspicious result is retried once, then gets a caveat.
+
+Still decided when each step is built:
+- **s5:** the severity table is keyed by the raw Issue and Sub-issue, while s1's tables hold today's names after the renames. s4 joins it through today's names, which is exact for serious complaints from 2018 on but misses 11,002 from 2013 to 2017. s5's ready tables can join it on the names as filed, which s1's intermediate views keep.
+- **s7:** the fuzzy-matching cut-off, and how many names go into the prompt.
+- **s7:** which parts go through RAG ([open question 10](../context.md#open-questions)). The proposal: only the names s6's plan lists are matched.

@@ -25,7 +25,7 @@ flowchart LR
 
 ## Results
 
-On the first 100 questions (full data, llama3.2, 2026-12-05): **23%**, with 83% of its SQL running. Most failures are SQL that runs and returns the wrong answer (60 of 77). The re-test on all 150 questions replaces these numbers: [results/REPORT.md](../../results/REPORT.md).
+On all 150 questions (full data, llama3.2, run `20261206T002331Z`): **16%** (24 of 150), with 76% of its SQL running. That is 22% on the first 100 questions (messy data) and 4% on the 50 real-user questions. Most failures are SQL that runs and returns the wrong answer (90 of 126). Every number, question by question: [results/REPORT.md](../../results/REPORT.md).
 
 ## What the LLM sees
 

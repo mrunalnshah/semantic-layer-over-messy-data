@@ -3,7 +3,8 @@
 Each folder here (except those starting with "_") is one architecture. It may change
 four things, and nothing else, so a difference in benchmark accuracy can be traced to it:
 
-    data      its own dbt models, built into its own DuckDB schema   (dbt/, tables: self)
+    data      its own dbt models, built into its own DuckDB schema   (dbt/, tables: self),
+              and whether its SQL may read the decided definitions   (definitions: true)
     context   what the LLM is told about the data                    (context.py)
     prompt    the instructions around that context                   (prompt.txt, optional)
     pipeline  which shared query-time steps it switches on           (architecture.yaml, optional)
@@ -32,6 +33,7 @@ from types import ModuleType
 import yaml
 
 from pipeline.datasets import Dataset
+from pipeline.definitions import SCHEMA as DEFINITIONS_SCHEMA
 from query.executor import Database
 
 ROOT = Path(__file__).resolve().parent
@@ -81,6 +83,7 @@ class Architecture:
     module: ModuleType     # its context.py
     pipeline: Pipeline = Pipeline()  # the shared steps it switches on
     builds_on: str | None = None     # the architecture it adds one change to; the report shows the gain over it
+    definitions: bool = False        # its SQL may also read the decided definitions (schema definitions)
 
     @property
     def schema(self) -> str:
@@ -99,8 +102,10 @@ class Architecture:
         return self.folder / "dbt"
 
     def database(self, dataset: Dataset) -> Database:
-        """The dataset's database, seen through this architecture's schema only."""
-        return Database(dataset.db_path, (self.schema,))
+        """The dataset's database, seen through this architecture's schema only, plus the
+        decided definitions (such as the severity table) when architecture.yaml says
+        `definitions: true`."""
+        return Database(dataset.db_path, (self.schema, DEFINITIONS_SCHEMA) if self.definitions else (self.schema,))
 
     def build_context(self, question: str, db: Database) -> str:
         """What the LLM is told about the data before `question` (context.py's build_context)."""
@@ -172,6 +177,9 @@ def load(name: str) -> Architecture:
     if builds_on is not None and (builds_on == name or builds_on not in names()):
         raise ArchitectureError(f"{spec_file}: builds_on: {builds_on} must name another architecture "
                                 f"({', '.join(n for n in names() if n != name)})")
+    definitions = spec.get("definitions", False)
+    if not isinstance(definitions, bool):
+        raise ArchitectureError(f"{spec_file}: definitions: must be true or false, not {definitions!r}")
     try:
         module = importlib.import_module(f"architecture.{name}.context")
     except ModuleNotFoundError as error:
@@ -189,6 +197,7 @@ def load(name: str) -> Architecture:
         module=module,
         pipeline=parse_pipeline(spec.get("pipeline"), spec_file),
         builds_on=builds_on,
+        definitions=definitions,
     )
 
 

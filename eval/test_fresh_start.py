@@ -1,5 +1,6 @@
 """llm.fresh_start: the benchmark loads the model afresh before each architecture, so
 Ollama's prompt cache can't carry one architecture's prompts into the next one's replies.
+Also the cap on a reply's length, which stops a model stuck in a loop.
 
 Runs without Ollama: a fake stands in for the three calls fresh_start makes.
 """
@@ -63,3 +64,10 @@ def test_it_gives_up_when_ollama_keeps_the_model(fake):
     with pytest.raises(RuntimeError, match="didn't unload llama3.2"):
         llm.fresh_start("llama3.2", timeout_s=0)
     assert "load llama3.2" not in fake.calls  # never runs a question on the old cache
+
+
+def test_a_reply_is_capped_well_inside_the_context_window():
+    """Without a cap, a model that repeats itself writes past the context window and never
+    stops. The cap sits above every finished reply so far (904 tokens at most) and leaves
+    the prompt most of the window."""
+    assert 1_000 < llm.OPTIONS["num_predict"] <= llm.OPTIONS["num_ctx"] // 4

@@ -4,13 +4,14 @@ CS 5130 · Mark Wagh, Mrunal Shah · last updated 2026-12-05
 
 Goal: find out which components make a small local LLM answer questions about messy CFPB complaint data correctly, from simple counts to vague multi-part questions such as "What is the most serious complaint, which companies, which safe companies?". The project builds **one architecture, one component at a time**. Each **step** is a folder in [architecture/](architecture/README.md) (called an "architecture" in the code) that adds one component to the step before it. Every step is scored on the same questions, the same frozen data, the same model and the same SQL path, so a difference in accuracy comes from the component. The finished design, a diagram of every step, where RAG is used, the tools and the metrics: [docs/design.md](docs/design.md).
 
-Status (branch `feature/insight-architecture`, 2026-12-05): steps s0 (raw-schema baseline), s1 (Mark's clean star schema), s2 (Mark's semantic layer) and s3 (one SQL repair try) are built, together with the pipeline, the query path and the benchmark. On the first 100 one-part questions (rerun 2026-12-05, Ollama 0.40.21, llama3.2 3B, every row), they score 23%, 34% (+11 points), 55% (+21) and 64% (+9): [results/REPORT.md](results/REPORT.md). The benchmark is now version 2: 150 questions, 50 of them worded the way real users ask (13 with several parts), and written-down definitions loaded into the database. Its answers follow drafts that Mrunal and Mark review first ([eval/REVIEW.md](eval/REVIEW.md), open questions 8 and 9). Next: re-test s0 to s3 on the 150 questions; fix s2's out-of-date about paragraph as a tweak (rerun s2 and s3); then build s4 (definitions). Each step is judged on accuracy with a noise check ([docs/design.md](docs/design.md#judging-a-step)).
+Status (branch `feature/insight-architecture`, 2026-12-05): steps s0 (raw-schema baseline), s1 (Mark's clean star schema), s2 (Mark's semantic layer), s3 (one SQL repair try) and s4 (approved meanings of vague words) are built, together with the pipeline, the query path and the benchmark. The benchmark is version 2: 150 questions, 50 of them worded the way real users ask (13 with several parts), and written-down definitions loaded into the database. Its answers follow the drafts, frozen on 2026-12-05 for the deadline ([eval/REVIEW.md](eval/REVIEW.md)). On it (Ollama 0.40.21, llama3.2 3B, every row; s0 to s3 in run `20261206T002331Z`, s4 in run `20261206T035801Z`), s0 to s4 score 16%, 23% (+7 points, within noise), 34% (+11), 40% (+6) and 40% (+0, within noise) ([results/REPORT.md](results/REPORT.md)). s3 gets 57% of the first 100 questions but 6% of the real-user questions, nearly all of which need a definition. s4 raises that to 10%, but the model often drops the join that the SQL for a time word needs. Next, the plan to December 8 ([docs/plan.md](docs/plan.md)): build s5 to s9 with one run each, then make the deck and the report. Each step is judged on accuracy with a noise check ([docs/design.md](docs/design.md#judging-a-step)). A reply can also depend on the question asked before it ([the order effect](docs/design.md#the-order-effect)).
 
 This file tracks where the project stands: tick Progress, add Decisions, close Open questions.
 
 | Looking for | Go to |
 |---|---|
 | what we're building: the finished design, every step's diagram, where RAG is used, tools, metrics | [docs/design.md](docs/design.md) |
+| the plan to December 8: iterations, rules, schedule, the deck and the report | [docs/plan.md](docs/plan.md) |
 | how it's built (diagrams, module contracts) | [docs/architecture.md](docs/architecture.md) |
 | what an architecture is, and how to add one | [architecture/README.md](architecture/README.md) |
 | how it's measured (cases, scoring, running) | [eval/README.md](eval/README.md), [docs/evaluation.md](docs/evaluation.md) |
@@ -68,7 +69,7 @@ Benchmark v2 (decided 2026-12-05 by Mrunal; the review list is [eval/REVIEW.md](
   - The first 100 stay, as the `messy_data` set. An independent review led to 13 fixes; 5 answers changed.
   - 50 new questions (q101–q150, the `real_users` set) are worded the way people ask: nicknames, relative time, judgment words, several questions in one.
   - The report shows both sets.
-- **Definitions are drafted now and approved before the answers are final.** Claude drafted the meanings ([definitions/terms.yaml](definitions/terms.yaml), 18 terms) and answers that follow them and the severity draft. Mrunal and Mark approve them before s0–s3 are re-tested; until then the answers follow the drafts.
+- **Definitions are drafted now and approved before the answers are final.** Claude drafted the meanings ([definitions/terms.yaml](definitions/terms.yaml), 18 terms) and answers that follow them and the severity draft. Mrunal and Mark approve them before s0–s3 are re-tested; until then the answers follow the drafts. *Replaced the same day: frozen as drafted for the December 8 deadline (see "The plan to December 8" below).*
 - **A vague word gets one written-down meaning.**
   - A case lists the terms its gold SQL follows under `needs` (48 of the 50 new questions).
   - The report shows accuracy with and without those questions.
@@ -88,10 +89,26 @@ Judging steps, and the s0–s3 re-test (decided 2026-12-05):
 - **Accuracy plus a noise check** (Mrunal). Accuracy decides which step is built on. The report also compares each step with the step it builds on, question by question: the questions won and lost, and McNemar's exact test on those two counts. A change with a 5% or higher chance of luck is "within noise" and isn't claimed as progress. The same check runs on every tweak.
   - On the first 100: s1 against s0 won 18 and lost 7, only just beyond noise (4.3%).
   - s2 against s1 won 26 and lost 5; s3 against s2 won 9 and lost 0.
+  - On the 150 questions (iteration 0): s1 against s0 won 17 and lost 7, now within noise (6.4%); s2 against s1 won 27 and lost 10 (0.8%); s3 against s2 won 9 and lost 0 (0.4%).
+  - Iteration 1: s4 against s3 won 6 and lost 6, within noise. 4 of those 12 flips had exactly s3's prompt: the order effect.
 - **s2's out-of-date about paragraph stays for the re-test** (closes open question 7; Mrunal left the call to Claude). It says the database "holds a random sample of the complaints", which stopped being true when the benchmark loaded every complaint.
   - Keeping s0 to s3 unchanged means their replies to the first 100 questions should mostly repeat the 2026-12-05 runs (7 of those questions were reworded), so a difference elsewhere points to a problem.
   - After the re-test, the sentence becomes "The database holds every complaint received since December 2011.", as a tweak with its own run of s2 and s3 (`--note "about: every complaint, not a sample"`).
+  - *Replaced the same day by the plan to December 8: the sentence is fixed before s2 and s3's one run on the 150 questions, and isn't measured on its own.*
 - **Design docs** (Mrunal asked for them before the re-test). [docs/design.md](docs/design.md) holds the finished design, one diagram per step with what it adds in yellow, where RAG is used, the tools and the metrics. Each step's README has its own diagram, and the template asks every new step for one.
+
+The plan to December 8 (decided 2026-12-05 by Mrunal; details in [docs/plan.md](docs/plan.md)):
+
+- **Deliverables:** the finished architecture (s0 to s9), a deck of up to 10 slides and a report of up to 10 pages. Both are shareable Claude pages (Slides and Docs) in simple words with little text, and both follow q137 through the steps. Due December 8, 2026.
+- **One run per step.** Each step runs once on the 150 questions, when it's built. No earlier step is rerun and there is no final run of all ten; this replaces "every architecture is rerun" below. Mrunal first picked a final clean run, then chose this: "one step one test on result".
+- **s0 to s3 run once on the 150 questions**, after s2's sentence is fixed, so s4 compares with s3 on the same questions.
+- **The benchmark is frozen as drafted.** Mark's review comments become notes for the report's limits and future work, because a change would split the results into groups that can't be compared.
+- **Each step in its simplest version.** Embeddings for issue wording are future work, so no model download is needed.
+- **Step decisions:**
+  - s4 looks up only defined words;
+  - s6's plan also lists the question's vague words, so an undefined one gets a labeled guess and goes on the review list from s6 on;
+  - s7's nickname list lives in `architecture/s7_name_matching/aliases.csv`, written for the largest companies, never from benchmark questions;
+  - s8 retries a suspicious result once, then adds a caveat.
 
 Insight questions (decided 2026-12-04 by Mrunal; details in [definitions/README.md](definitions/README.md)):
 
@@ -106,7 +123,7 @@ Insight questions (decided 2026-12-04 by Mrunal; details in [definitions/README.
   - s8_result_checks: no rows, ties, odd sizes;
   - s9_worked_examples: a few fixed examples in the prompt, never benchmark questions.
   - This replaces the plan of 2026-12-04 (severity in the semantic layer, split and combine, name linking, embedding linking). Embeddings wait until aliases and the 40 severity rule groups have been tried.
-- **Pipeline steps are shared switches** (2026-12-04). A step's code is written once in `query/` and is off by default. An architecture turns it on under `pipeline:` in its `architecture.yaml`, so two architectures with the same switches run the same code. Adding a step changes the shared code, so every architecture is rerun.
+- **Pipeline steps are shared switches** (2026-12-04). A step's code is written once in `query/` and is off by default. An architecture turns it on under `pipeline:` in its `architecture.yaml`, so two architectures with the same switches run the same code. Adding a step changes the shared code, so every architecture is rerun. *Replaced 2026-12-05: each step runs once (see "The plan to December 8" above).*
 - **The repair step** (s3, `repair: 1`): unusable SQL goes back to the LLM once, with the error, as the next turn of the same chat. Unusable means no SQL, doesn't parse, unknown table or column, a DuckDB error, or a timeout. SQL that runs but returns the wrong result is never retried, because only the gold answer could tell. The first try is the plain call, so repair can't lose a question the plain path got right, as long as each architecture starts with a freshly loaded model (see "Replies repeat only under fixed conditions").
 - **"Serious" comes from a severity table** set per Issue and Sub-issue, in three tiers. Claude drafts it with a reason per row, and Mrunal and Mark approve it ([definitions/issue_severity.csv](definitions/issue_severity.csv), a draft since 2026-12-04).
   - "Information belongs to someone else" and other "isn't mine" complaints are medium: maybe identity theft, never verified.
@@ -174,9 +191,9 @@ From *A Philosophy of Software Design* (John Ousterhout):
 4. ~~Semantic layer format~~ Decided: our own YAML in dbt (see Decisions).
 5. ~~Gold SQL for the raw setup~~ Decided: one gold SQL per question, on the raw table; answers frozen per dataset; scored on result values.
 6. Which snapshot is the team's? The committed `full` answers are for the 2026-11-09 snapshot, while Mark profiled the 2026-12-01 export. Pick one, share that CSV, and re-freeze if it changes.
-7. ~~s2's "about" paragraph says the database "holds a random sample of the complaints"~~ Decided 2026-12-05: it stays for the re-test, then it is fixed as a tweak with its own run (see Decisions).
-8. Review benchmark v2 ([eval/REVIEW.md](eval/REVIEW.md)): the 13 fixes to the first 100, and the 50 new questions with their answers. Claude drafted all 150, so both of us review them (wording, gold SQL, notes) before the numbers are final.
-9. Approve the definitions: the severity table ([definitions/](definitions/README.md), start with its "Review these first" list) and the 18 terms in [definitions/terms.yaml](definitions/terms.yaml).
+7. ~~s2's "about" paragraph says the database "holds a random sample of the complaints"~~ Decided 2026-12-05: fixed before s2 and s3's one run on the 150 questions (the plan to December 8, see Decisions).
+8. Review benchmark v2 ([eval/REVIEW.md](eval/REVIEW.md)): the 13 fixes to the first 100, and the 50 new questions with their answers. Claude drafted all 150, so both of us review them (wording, gold SQL, notes) before the numbers are final. *Frozen as drafted on 2026-12-05 for the deadline: review comments become notes for the report's limits and future work.*
+9. Approve the definitions (*frozen as drafted on 2026-12-05, like question 8*): the severity table ([definitions/](definitions/README.md), start with its "Review these first" list) and the 18 terms in [definitions/terms.yaml](definitions/terms.yaml).
    - ~~How q137 ranks credit reporting~~ Decided 2026-12-05 (option B in eval/REVIEW.md, section 1): when a question names no product, products with under 1% high-severity complaints are left out.
 10. Which parts go through RAG (2026-12-05)? Mrunal's idea: a router decides whether a question needs RAG; if not, it goes straight to SQL. Proposed, and written into the planned design: the plan call (s6) also lists each part's company and issue words, and only those are matched (s7); a part with none skips matching. It needs no extra LLM call, and the multi-part question set can score it: a part whose gold has no names should match nothing. To confirm when s6 and s7 are built.
 
@@ -194,8 +211,12 @@ From *A Philosophy of Software Design* (John Ousterhout):
 - [ ] Multi-part question set: cases with gold for every part, the plan, the matched names and the flagged guesses. Needed to measure s4 to s9. 13 cases with gold for every part were added 2026-12-05. Gold for the plan, the matched names and the flagged guesses comes with s6 and s7.
 - [x] New branch `feature/insight-architecture`: a0–a3 recreated as s0–s3, docs describe the finished design first (2026-12-05).
 - [x] Design page [docs/design.md](docs/design.md): the finished design, a diagram per step, where RAG is used, tools, metrics; the report's noise check against the step each one builds on (2026-12-05).
-- [ ] Re-test s0 to s3 on the 150 questions, then s2's about-paragraph tweak (rerun s2 and s3).
-- [ ] s4 definitions · s5 ready tables · s6 question plan · s7 name matching · s8 result checks · s9 worked examples.
+- [x] The plan to December 8, written 2026-12-05: [docs/plan.md](docs/plan.md).
+- [x] Iteration 0: fix s2's sentence, then run s0 to s3 once on the 150 questions (2026-12-05, run `20261206T002331Z`). 16%, 23%, 34%, 40%; on the real-user questions 4%, 8%, 4%, 6%.
+  - On the first 100, the scores fell 1 to 7 points from the earlier run. Benchmark v2 regraded 5 answers and reworded 7 questions, which explains most of it: on the 88 unchanged questions, s0 and s1 gave the same SQL (s1 differs on 1), and s2's new sentence changed 28 of s2's queries, 3 more right and 4 fewer.
+- [x] Iteration 1: s4 definitions, one run on the 150 questions (2026-12-05, run `20261206T035801Z`). 40%, the same as s3; on the questions that need a definition 10% (s3: 6%). Its first try hung on a reply that never ended (q110), so every reply is now capped at 2,048 tokens.
+- [ ] Iterations 2 to 6, one run each: s5 ready tables · s6 question plan · s7 name matching · s8 result checks · s9 worked examples.
+- [ ] The deck (up to 10 slides) and the report (up to 10 pages), as shareable Claude pages, by December 8.
 - ~~Langfuse tracing~~ Dropped 2026-12-05 (see Decisions).
 - [ ] Chat log, proposed: one JSON line per chat question, kept on the laptop. Today `query/chat.py` records nothing.
 

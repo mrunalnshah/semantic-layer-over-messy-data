@@ -23,7 +23,7 @@ flowchart LR
 
 ## Results
 
-On the first 100 questions (full data, llama3.2, 2026-12-05): **55%**, +21 points over s1, with 80% of its SQL running. Question by question it won 26 and lost 5 against s1, well beyond noise. 20 of its 45 failures were SQL that never ran (11 unknown columns, 8 DuckDB errors, 1 parse error), which is what [s3](../s3_sql_repair/) repairs. The re-test on all 150 questions replaces these numbers: [results/REPORT.md](../../results/REPORT.md).
+On all 150 questions (full data, llama3.2, run `20261206T002331Z`): **34%** (51 of 150), +11.3 points over s1, with 71% of its SQL running. That is 49% on the first 100 questions and 4% on the 50 real-user questions. Question by question it won 27 and lost 10 against s1, beyond noise (a 0.8% chance of luck). 43 of its 99 failures were SQL that never ran (29 unknown columns, 14 DuckDB errors), which is what [s3](../s3_sql_repair/) repairs. Every number: [results/REPORT.md](../../results/REPORT.md).
 
 ## What the LLM sees
 
@@ -42,10 +42,9 @@ The whole context is about 10,650 characters on the full data, the same for ever
 
 ## Points to review
 
-- **The about paragraph is out of date.** It says the database "holds a random sample of the complaints". That was true when the pipeline loaded a 1M-row sample, but the benchmark now loads every complaint (`full`). Decided on 2026-12-05: it stays as it is for the re-test on all 150 questions, so s0 to s3 run unchanged. Then it is fixed as a tweak with its own run:
-  - the sentence becomes "The database holds every complaint received since December 2011.";
-  - the file is s1's [semantic_layer.yml](../s1_clean_tables/dbt/models/semantic_layer.yml), so s1's fingerprint changes too, but s1's context doesn't show the paragraph;
-  - s2 and s3 are rerun with `--note "about: every complaint, not a sample"`, and the report's "Tweaks over time" shows what the fix changed, with its noise check.
+- ~~**The about paragraph is out of date.**~~ Fixed on 2026-12-05, before s2's one run on the 150 questions ([the plan](../../docs/plan.md)). It said the database "holds a random sample of the complaints", which was true when the pipeline loaded a 1M-row sample. It now says "The database holds every complaint received since December 2011.".
+  - The file is s1's [semantic_layer.yml](../s1_clean_tables/dbt/models/semantic_layer.yml), so s1's fingerprint changed too, and its tables were rebuilt once. s1's context doesn't show the paragraph.
+  - It wasn't measured on its own. On the 88 of the first 100 questions that benchmark v2 left unchanged, it changed 28 of s2's queries: 3 more came back right and 4 fewer, so it made no real difference.
 - The metrics define rates as fractions (0 to 1), but every `rate` question in the benchmark asks for a percentage, and the scorer counts a fraction as a different number. A model that copies a metric as written gets these questions wrong unless it multiplies by 100. The glossary tells it to multiply when a percent is asked for.
 
 ## Files
@@ -64,4 +63,4 @@ uv run python -m architecture.s2_semantic_layer.context --dataset sample
 | Change (the `--note`) | Why | Effect |
 |---|---|---|
 | new branch: a0-a3 recreated as s0-s3, same content | the step-by-step branch | 55% on the first 100 (full · llama3.2, 2026-12-05) |
-| about: every complaint, not a sample (planned, after the re-test) | the about paragraph is out of date (above) | |
+| benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint | the about paragraph was out of date (above) | 34% on all 150 (full · llama3.2, run `20261206T002331Z`) |

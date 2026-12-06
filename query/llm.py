@@ -26,8 +26,16 @@ MODEL = os.environ.get("LLM_MODEL", "llama3.2")  # CI sets a smaller one; the be
 # Ollama's default context window (2,048-4,096 tokens, depending on the version) is
 # smaller than the semantic-layer prompt (~3,000 tokens), and Ollama silently drops the
 # start of a prompt that doesn't fit. 8,192 fits every architecture with room to spare.
-# temperature 0 and a fixed seed: same input, same reply, so reruns are comparable.
-OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192}
+# num_predict caps a reply at 2,048 tokens. A small model can fall into a loop and repeat
+# itself: Ollama then writes past the context window, dropping the oldest tokens, and the
+# reply never ends (s4's first run hung on one question for 90 minutes). Before the cap,
+# no question's replies, repairs included, came to more than 904 tokens in any run, so the
+# cap changes no finished reply. A reply cut off at the cap fails the SQL check like any
+# unusable reply, and goes to repair when that step is on.
+# temperature 0 and a fixed seed: the same prompts, sent in the same order, get the same
+# replies, so reruns are comparable. Ollama reuses its work on the previous prompt, so a
+# reply can also depend on the question asked before it (docs/design.md, "The order effect").
+OPTIONS = {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
 
 # The default SQL prompt. An architecture's prompt.txt replaces it, with the same fields.
 PROMPT = """Answer the question using this DuckDB database.

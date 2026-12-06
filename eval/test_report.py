@@ -1,4 +1,5 @@
 """The report's noise check: questions won and lost against another run, and McNemar's test.
+Also the header's model options, which say when the runs used different ones.
 
 No database or LLM needed:
     uv run pytest eval/test_report.py
@@ -6,7 +7,7 @@ No database or LLM needed:
 
 import pytest
 
-from report import NOISE_P, _against_parent, mcnemar_p, won_lost
+from report import NOISE_P, _against_parent, _options, mcnemar_p, won_lost
 
 
 @pytest.mark.parametrize("won, lost, p", [
@@ -46,3 +47,12 @@ def test_each_step_is_compared_with_the_step_it_builds_on():
     table = _against_parent(sorted(latest), latest)
     rows = [line for line in table if line.startswith("| s")]
     assert rows == ["| s3 | s2 | +60.0 pts | 9 | 0 | 0.0039 | beyond noise |"]
+
+
+def test_the_header_names_the_options_and_says_when_runs_used_different_ones():
+    same = {"s0": {"model": {"options": {"seed": 42}}}, "s1": {"model": {"options": {"seed": 42}}}}
+    assert _options(["s0", "s1"], same) == ('options `{"seed": 42}`', [])
+    capped = {**same, "s4": {"model": {"options": {"seed": 42, "num_predict": 2048}}}}
+    header, note = _options(["s0", "s1", "s4"], capped)
+    assert header == "options differ (below)"
+    assert '`{"seed": 42}` for s0, s1; `{"seed": 42, "num_predict": 2048}` for s4' in note[0]

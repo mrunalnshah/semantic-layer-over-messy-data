@@ -1,0 +1,51 @@
+# How each approved term in definitions/terms.yaml applies to s1's tables.
+#
+# The meanings are the approved ones in terms.yaml, and they don't change here. Only the
+# SQL is rewritten: terms.yaml's SQL reads the raw table (the gold SQL's table), while s4
+# queries s1's clean star schema. Aliases:
+#   f fct_complaints   c dim_company   p dim_product   i dim_issue
+#   s issue_severity (schema definitions, keyed by Issue and Sub-issue)
+# Time windows count back from the data's last day:
+#   WITH last_day AS (SELECT max(date_received) AS d FROM fct_complaints)
+# Every complaint has a severity row (no issue matches the row with no issue), so join
+#   LEFT JOIN dim_issue i ON i.issue_id = f.issue_id
+#   LEFT JOIN issue_severity s ON s.issue IS NOT DISTINCT FROM i.issue
+#                             AND s.sub_issue IS NOT DISTINCT FROM i.sub_issue
+
+last_year: year(f.date_received) = year(last_day.d) - 1
+this_year: year(f.date_received) = year(last_day.d)
+same_period_last_year: year(f.date_received) = year(last_day.d) - 1 AND f.date_received <= last_day.d - INTERVAL 1 YEAR
+last_month: f.date_received >= date_trunc('month', last_day.d) - INTERVAL 1 MONTH AND f.date_received < date_trunc('month', last_day.d)
+recently: f.date_received > last_day.d - INTERVAL 12 MONTH
+last_3_years: f.date_received > last_day.d - INTERVAL 3 YEAR
+
+serious: s.tier = 'high'   -- after the two joins above
+most_serious_complaints: >
+  WHERE s.tier = 'high' GROUP BY i.issue, i.sub_issue
+  ORDER BY count(*) DESC, i.issue, i.sub_issue
+worst_companies: >
+  SELECT c.company_name, count(*) AS complaints,
+  100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+  100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+  ... GROUP BY c.company_name HAVING count(*) >= 500
+  ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, c.company_name LIMIT 3
+safest_companies: >
+  SELECT c.company_name, count(*) AS complaints,
+  100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+  100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+  ... GROUP BY c.company_name HAVING count(*) >= 500
+  ORDER BY high_pct, medium_pct, complaints DESC, c.company_name LIMIT 3
+no_product_named: >
+  top_products: the 4 products (p.product) with the most complaints in the window, among
+  those with 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) >= 1;
+  then rank companies within each: row_number() OVER (PARTITION BY p.product ORDER BY ...) <= 3
+company_rate_minimum: HAVING count(*) >= 500
+
+big_banks: c.company_name IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+credit_bureaus: c.company_name IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+
+money_back: f.company_response = 'Closed with monetary relief'
+still_open: f.company_response = 'In progress'
+
+crypto: p.sub_product = 'Virtual currency'
+scams: s.rule = 'fraud_scam'   -- after the two joins above

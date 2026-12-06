@@ -155,26 +155,29 @@ def _group_section(number: int, key: tuple, runs: list[dict]) -> list[str]:
     build = " ".join(filter(None, [first["model"].get("parameter_size"), first["model"].get("quantization")]))
     runtime = (f" · model build `{digest}`{f' ({build})' if build else ''}" if digest else "") + (
         f" · Ollama {first['model']['ollama_version']}" if first["model"].get("ollama_version") else "")
+    options, options_note = _options(archs, latest)
     out = [
         f"## {number}. Dataset `{dataset}`, model `{model}`, {scope}",
         "",
         f"Data `{fingerprint}` · {f'definitions `{definitions}` · ' if definitions else ''}"
         f"benchmark `{cases_sha}`{runtime} · router bypassed · "
-        f"query time limit {first['settings']['query_timeout_s']:g} s · options `{json.dumps(first['model']['options'])}`",
+        f"query time limit {first['settings']['query_timeout_s']:g} s · {options}",
         "",
         "### Leaderboard",
         "",
     ]
     shared = {run["code"].get("shared_code") for run in latest.values()}
     if len(shared) > 1:
-        out += ["> ⚠ These runs used different versions of the shared code (see the run history), so part of "
-                "the difference may come from that, not from the architectures. Rerun the older ones to compare "
-                "fairly.", ""]
+        out += ["> ⚠ These runs used different versions of the shared code (see the run history). Each step "
+                "runs once, when it is built (docs/plan.md). A new pipeline step is off by default, so the code "
+                "added for a later step doesn't change an earlier step's answers. Any other change to the shared "
+                "code could, so the run history shows which version each run used.", ""]
     ollama_versions = {run["model"].get("ollama_version") for run in latest.values()}
     if len(ollama_versions) > 1:
         out += [f"> ⚠ These runs used different Ollama versions ({', '.join(sorted(v or '?' for v in ollama_versions))}), "
                 "which can change replies. Rerun the older ones to compare fairly.", ""]
-    baseline = latest[BASELINE]["summary"]["accuracy"] if BASELINE in latest else None
+    out += options_note
+    baseline =latest[BASELINE]["summary"]["accuracy"] if BASELINE in latest else None
     suites = _suites(latest)
     by_suite = len(suites) > 1  # one accuracy per question set, next to the overall one
     out += [
@@ -220,6 +223,19 @@ def _group_section(number: int, key: tuple, runs: list[dict]) -> list[str]:
     out += _repairs(archs, latest)
     out += _by_question(archs, latest)
     return out
+
+
+def _options(archs: list[str], latest: dict) -> tuple[str, list[str]]:
+    """The model options for a group's header, and a note when its runs used different ones."""
+    used: dict[str, list[str]] = {}
+    for name in archs:
+        used.setdefault(json.dumps(latest[name]["model"]["options"]), []).append(name)
+    if len(used) == 1:
+        return f"options `{next(iter(used))}`", []
+    which = "; ".join(f"`{options}` for {', '.join(names)}" for options, names in used.items())
+    return "options differ (below)", [
+        f"> ⚠ These runs used different model options: {which}. Adding or raising `num_predict`, the cap on a "
+        "reply's length, changes only the replies that reach it. Any other change can change every reply.", ""]
 
 
 def _against_parent(archs: list[str], latest: dict) -> list[str]:

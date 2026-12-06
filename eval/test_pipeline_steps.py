@@ -3,6 +3,7 @@
 canned replies, so what is tested is the step's logic, not the model.
 
     - a pipeline section is read strictly: unknown switches and bad values are refused;
+    - every switch is off unless a step turns it on, and a step keeps its parent's switches;
     - repair off (the default): unusable SQL is the answer, and the LLM is called once;
     - repair on: the error goes back to the LLM, and every failed try is recorded;
     - repair stops after its last try, and the last error is the answer's;
@@ -66,10 +67,17 @@ def test_pipeline_section_is_read_strictly():
             parse_pipeline(bad)
 
 
-def test_every_switch_is_off_unless_an_architecture_turns_it_on():
+def test_each_step_keeps_the_switches_of_the_step_it_builds_on():
+    """Every switch is off unless a step turns it on: s0 to s2 run the plain path, s3 turns
+    repair on, and a later step keeps the switches of the step it builds on."""
+    for name in ("s0_raw_schema", "s1_clean_tables", "s2_semantic_layer"):
+        assert architecture.load(name).pipeline == Pipeline(), name
+    assert architecture.load("s3_sql_repair").pipeline == Pipeline(repair=1)
     for name in architecture.names():
         arch = architecture.load(name)
-        assert (arch.pipeline.switched_on() != {}) == (name == "s3_sql_repair"), name
+        if arch.builds_on:
+            kept = architecture.load(arch.builds_on).pipeline.switched_on()
+            assert kept.items() <= arch.pipeline.switched_on().items(), name
 
 
 def test_repair_off_returns_the_unusable_sql(fake_llm):

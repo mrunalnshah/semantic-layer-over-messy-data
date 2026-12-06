@@ -23,12 +23,13 @@ flowchart LR
 
 ## Results
 
-On the first 100 questions (full data, llama3.2, 2026-12-05): **64%**, +9 points over s2, with 95% of its SQL running.
-- 20 questions went to repair, 15 of them ran afterwards, and 9 came back right.
+On all 150 questions (full data, llama3.2, run `20261206T002331Z`): **40%** (60 of 150), +6 points over s2, with 91% of its SQL running. That is 57% on the first 100 questions and 6% on the 50 real-user questions.
+- 43 questions went to repair, 29 of them ran afterwards, and 9 came back right.
 - It won those 9 against s2 and lost none, so the gain is beyond noise (a 0.4% chance of luck).
-- As predicted below, it lost none of s2's right answers, and the gain stayed well under the +20 ceiling.
+- As predicted below, it lost none of s2's right answers, and the gain stayed well under the ceiling (43 questions).
+- The real-user questions are where it fails: 3 of 50 right. 48 of them need a written-down definition ("last year", "serious", "the safest"), which s0 to s3 can't read. That is what [s4](../s4_definitions/) adds.
 
-The re-test on all 150 questions replaces these numbers: [results/REPORT.md](../../results/REPORT.md).
+Every number, question by question: [results/REPORT.md](../../results/REPORT.md).
 
 ## Hypothesis
 
@@ -66,4 +67,4 @@ Each failed try (its reply, SQL and error) is saved in the run file under `attem
 | Change (the `--note`) | Why | Effect |
 |---|---|---|
 | first version | one repair try after unusable SQL | 64%, +9 points over s2 on the first 100 (full · llama3.2, 2026-12-05) |
-| about: every complaint, not a sample (planned, after the re-test) | s2's out-of-date about paragraph, which s3 shows too ([s2's README](../s2_semantic_layer/README.md#points-to-review)) | |
+| benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint | s2's out-of-date about paragraph, which s3 shows too ([s2's README](../s2_semantic_layer/README.md#points-to-review)) | 40% on all 150, +6 points over s2 (full · llama3.2, run `20261206T002331Z`) |

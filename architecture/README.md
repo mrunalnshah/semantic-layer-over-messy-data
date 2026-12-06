@@ -8,7 +8,7 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s1_clean_tables](s1_clean_tables/) | Mark Wagh | its own: cleaned star schema (dbt) | Clean tables: `CREATE TABLE`s with names, types and keys |
 | [s2_semantic_layer](s2_semantic_layer/) | Mark Wagh | s1's tables | The semantic layer: descriptions, allowed values, metrics and a glossary |
 | [s3_sql_repair](s3_sql_repair/) | Mrunal Shah | s1's tables | Repair: unusable SQL goes back to the LLM once with the error (pipeline: `repair: 1`) |
-| s4_definitions | | planned | Approved meanings and defaults from `definitions/`; unknown words get a labeled guess and go to a review list |
+| [s4_definitions](s4_definitions/) | Mrunal Shah | s1's tables, plus the `definitions` schema | Definitions: the approved meaning of each vague word the question uses, found by code (`definitions: true`) |
 | s5_ready_tables | | planned | Ready-made tables for the hard words (severity, company rankings) |
 | s6_question_plan | | planned | Complete parts, run in order, scope per part; code builds the answer |
 | s7_name_matching | | planned | Company, product and issue names matched with aliases and fuzzy matching: the RAG step |
@@ -48,6 +48,7 @@ flowchart LR
 | the context: anything you compute from your tables or files in your folder | the model and its options (`query/llm.py`) |
 | the prompt around the context (`prompt.txt`) | how SQL is pulled from the reply, checked and run (`query/`) |
 | which shared pipeline steps run (`pipeline:` in `architecture.yaml`) | the code of each pipeline step (`query/`) |
+| whether your SQL may also read the decided definitions (`definitions: true`) | the definitions themselves (`definitions/`, decided by people) |
 | the assumptions shown to chat users (not scored) | the cases and the scoring rule (`eval/`) |
 
 **Pipeline steps** are query-time steps around the plain path (one prompt, one reply, one SQL). Their code is shared, and every step is off unless an architecture switches it on:
@@ -69,7 +70,7 @@ If your idea needs a new step, or any other change to shared code, it is a chang
    - `tables: self`: rename `dbt.example/` to `dbt/` and write your models; they build into schema `s4_my_idea`.
    - `tables: s1_clean_tables`: reuse another architecture's built tables (it must have `tables: self`).
 
-   Optionally, add `builds_on: <architecture>` (the one your single change is made to) and `pipeline:` (the shared steps to switch on, e.g. `repair: 1`).
+   Optionally, add `builds_on: <architecture>` (the one your single change is made to), `pipeline:` (the shared steps to switch on, e.g. `repair: 1`) and `definitions: true` (your SQL may also read the `definitions` schema, such as the severity table).
 3. **Write `context.py`**: `build_context(question, db)` returns the text the LLM sees. Optional hooks are listed below.
 4. **Optionally** rename `prompt.txt.example` to `prompt.txt` to replace the shared prompt.
 5. **Write your `README.md`** from the template: the idea, a diagram with your component in yellow (start from the step you build on in [docs/design.md](../docs/design.md#step-by-step)), the hypothesis, what differs from the architecture you build on.
@@ -97,7 +98,7 @@ def assumptions(sql: str) -> list[str]:
     """Optional. Notes shown to chat users about what an answer means. Never scored."""
 ```
 
-`db` is a `query.executor.Database` that sees only your schema (or `main` for `tables: raw`):
+`db` is a `query.executor.Database` that sees only your schema (or `main` for `tables: raw`), plus the `definitions` schema with `definitions: true`:
 
 | Call | Returns |
 |---|---|
