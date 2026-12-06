@@ -97,12 +97,20 @@ def _assumptions(sql: str, db: Database) -> list[str]:
             if info["rows_loaded"] < info["csv_rows"]
             else f"Data is all {info['rows_loaded']:,} complaints{snapshot}."
         )
-    if info and not re.search(r"date_received|date received|date_sent|date sent", sql.lower()):
+    windows = list(dict.fromkeys(re.findall(r"time_window\s*=\s*'([^']+)'", sql, re.I)))
+    if windows:  # a ready table (s5) keeps one row per time window: the SQL picks one
+        assumptions.append(f"Time window: {', '.join(windows)}.")
+    elif info and not re.search(DATE_FILTER, sql.lower()):
         assumptions.append(
             f"No date filter: covers every complaint received from {info['first_date_received']} "
             f"to {info['last_date_received']}."
         )
     return assumptions
+
+
+# SQL that limits the dates: the date columns, or s1's yes/no columns for the time words
+# (in_last_month, in_this_year, ...).
+DATE_FILTER = r"date_received|date received|date_sent|date sent|\bin_(?:last|this|same_period)_\w+"
 
 
 def _load_info(db: Database) -> dict | None:
