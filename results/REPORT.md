@@ -12,12 +12,13 @@ Data `aeee4c55248bc220-all` · definitions `fbab4463c7c76335` · benchmark `4e08
 
 > ⚠ These runs used different versions of the shared code (see the run history). Each step runs once, when it is built (docs/plan.md). A new pipeline step is off by default, so the code added for a later step doesn't change an earlier step's answers. Any other change to the shared code could, so the run history shows which version each run used.
 
-> ⚠ These runs used different model options: `{"temperature": 0, "seed": 42, "num_ctx": 8192}` for s0_raw_schema, s1_clean_tables, s2_semantic_layer, s3_sql_repair; `{"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}` for s4_definitions. Adding or raising `num_predict`, the cap on a reply's length, changes only the replies that reach it. Any other change can change every reply.
+> ⚠ These runs used different model options: `{"temperature": 0, "seed": 42, "num_ctx": 8192}` for s0_raw_schema, s1_clean_tables, s2_semantic_layer, s3_sql_repair; `{"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}` for s4_definitions, s5_ready_tables. Adding or raising `num_predict`, the cap on a reply's length, changes only the replies that reach it. Any other change can change every reply.
 
 | Architecture | Author | Pipeline | Accuracy | Messy data · real users | vs baseline | vs the step it builds on | Passed | Valid SQL | Median s / question | Tokens in / out | Run |
 |---|---|---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | **s3_sql_repair**<br>Semantic layer + SQL repair | Mrunal Shah | repair 1 | **40.0%** | 57.0% · 6.0% | +24.0 pts | s2: +6.0 pts | 60/150 | 91% | 8.9 | 3,273 / 108 | [20261206T002331Z_full_llama3.2](runs/20261206T002331Z_full_llama3.2__s3_sql_repair.json) · benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint |
 | **s4_definitions**<br>Definitions of vague words | Mrunal Shah | repair 1 | **40.0%** | 55.0% · 10.0% | +24.0 pts | s3: +0.0 pts (within noise) | 60/150 | 77% | 9.5 | 3,681 / 179 | [20261206T035801Z_full_llama3.2](runs/20261206T035801Z_full_llama3.2__s4_definitions.json) · first version: the approved meanings of 18 vague words, found by code |
+| **s5_ready_tables**<br>Ready tables for the hard words | Mrunal Shah | repair 1 | **39.3%** | 54.0% · 10.0% | +23.3 pts | s4: -0.7 pts (within noise) | 59/150 | 76% | 11.8 | 4,657 / 140 | [20261206T135814Z_full_llama3.2](runs/20261206T135814Z_full_llama3.2__s5_ready_tables.json) · first version: ready severity and time columns, and two ready rankings, for the hard words |
 | **s2_semantic_layer**<br>Clean star schema + semantic layer | Mark Wagh | – | **34.0%** | 49.0% · 4.0% | +18.0 pts | s1: +11.3 pts | 51/150 | 71% | 7.6 | 2,500 / 76 | [20261206T002331Z_full_llama3.2](runs/20261206T002331Z_full_llama3.2__s2_semantic_layer.json) · benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint |
 | **s1_clean_tables**<br>Clean star schema (names and keys only) | Mark Wagh | – | **22.7%** | 30.0% · 8.0% | +6.7 pts | s0: +6.7 pts (within noise) | 34/150 | 80% | 5.0 | 295 / 69 | [20261206T002331Z_full_llama3.2](runs/20261206T002331Z_full_llama3.2__s1_clean_tables.json) · benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint |
 | **s0_raw_schema**<br>Baseline - raw schema only | Mrunal Shah | – | **16.0%** | 22.0% · 4.0% | – | – | 24/150 | 76% | 4.1 | 186 / 61 | [20261206T002331Z_full_llama3.2](runs/20261206T002331Z_full_llama3.2__s0_raw_schema.json) · benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint |
@@ -25,9 +26,9 @@ Data `aeee4c55248bc220-all` · definitions `fbab4463c7c76335` · benchmark `4e08
 ```mermaid
 xychart-beta
     title "Accuracy (%)"
-    x-axis ["s0_raw_schema", "s1_clean_tables", "s2_semantic_layer", "s3_sql_repair", "s4_definitions"]
+    x-axis ["s0_raw_schema", "s1_clean_tables", "s2_semantic_layer", "s3_sql_repair", "s4_definitions", "s5_ready_tables"]
     y-axis "accuracy %" 0 --> 100
-    bar [16.0, 22.7, 34.0, 40.0, 40.0]
+    bar [16.0, 22.7, 34.0, 40.0, 40.0, 39.3]
 ```
 
 ### Against the step it builds on
@@ -40,223 +41,224 @@ Each step changes one thing, so it is compared question by question with the ste
 | s2_semantic_layer | s1_clean_tables | +11.3 pts | 27 | 10 | 0.0076 | beyond noise |
 | s3_sql_repair | s2_semantic_layer | +6.0 pts | 9 | 0 | 0.0039 | beyond noise |
 | s4_definitions | s3_sql_repair | +0.0 pts | 6 | 6 | 1 | within noise |
+| s5_ready_tables | s4_definitions | -0.7 pts | 8 | 9 | 1 | within noise |
 
 ### Accuracy by question set
 
 A question counts in every set it belongs to. **Needs a written-down definition**: the question uses a vague word (last year, serious, safest, the big banks ...) whose one meaning is written in [definitions/terms.yaml](../definitions/terms.yaml); its gold SQL follows it, and an architecture that doesn't know it can't be expected to guess it.
 
-| Question set | Questions | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions |
-|---|--:|--:|--:|--:|--:|--:|
-| Messy data: one question per mess in the data | 100 | 22% | 30% | 49% | 57% | 55% |
-| Real users: worded the way people ask | 50 | 4% | 8% | 4% | 6% | 10% |
-| Needs a written-down definition (`needs`) | 48 | 4% | 8% | 4% | 6% | 10% |
-| Needs no definition | 102 | 22% | 29% | 48% | 56% | 54% |
-| One part | 137 | 18% | 25% | 36% | 43% | 44% |
-| Several parts (every one must be answered) | 13 | 0% | 0% | 8% | 8% | 0% |
-| Every part counted on its own | 164 parts | 15% (24) | 21% (34) | 32% (52) | 38% (62) | 38% (62) |
+| Question set | Questions | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions | s5_ready_tables |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Messy data: one question per mess in the data | 100 | 22% | 30% | 49% | 57% | 55% | 54% |
+| Real users: worded the way people ask | 50 | 4% | 8% | 4% | 6% | 10% | 10% |
+| Needs a written-down definition (`needs`) | 48 | 4% | 8% | 4% | 6% | 10% | 10% |
+| Needs no definition | 102 | 22% | 29% | 48% | 56% | 54% | 53% |
+| One part | 137 | 18% | 25% | 36% | 43% | 44% | 42% |
+| Several parts (every one must be answered) | 13 | 0% | 0% | 8% | 8% | 0% | 8% |
+| Every part counted on its own | 164 parts | 15% (24) | 21% (34) | 32% (52) | 38% (62) | 38% (62) | 38% (62) |
 
 ### Accuracy by category
 
-| Category | Cases | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions |
-|---|--:|--:|--:|--:|--:|--:|
-| average | 5 | 0% | 0% | 40% | 40% | 20% |
-| boolean_text | 12 | 25% | 25% | 17% | 25% | 33% |
-| business_metric | 9 | 11% | 11% | 56% | 56% | 56% |
-| company_name | 48 | 4% | 4% | 12% | 21% | 21% |
-| count | 60 | 18% | 25% | 43% | 50% | 52% |
-| date_math | 7 | 29% | 29% | 71% | 71% | 57% |
-| dependent_part | 5 | 0% | 0% | 20% | 20% | 0% |
-| external_knowledge | 2 | 0% | 50% | 0% | 0% | 0% |
-| filter | 45 | 11% | 7% | 27% | 33% | 36% |
-| group_by | 21 | 19% | 33% | 29% | 33% | 43% |
-| judgment | 15 | 0% | 0% | 0% | 0% | 0% |
-| location | 18 | 28% | 50% | 44% | 44% | 44% |
-| missing_values | 7 | 0% | 29% | 43% | 43% | 43% |
-| multi_part | 13 | 0% | 0% | 8% | 8% | 0% |
-| multi_value | 14 | 7% | 50% | 36% | 36% | 29% |
-| ranking | 45 | 11% | 20% | 13% | 20% | 22% |
-| rate | 29 | 10% | 10% | 28% | 31% | 28% |
-| renamed_category | 16 | 0% | 6% | 38% | 50% | 50% |
-| time | 70 | 16% | 21% | 19% | 26% | 26% |
+| Category | Cases | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions | s5_ready_tables |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| average | 5 | 0% | 0% | 40% | 40% | 20% | 20% |
+| boolean_text | 12 | 25% | 25% | 17% | 25% | 33% | 25% |
+| business_metric | 9 | 11% | 11% | 56% | 56% | 56% | 56% |
+| company_name | 48 | 4% | 4% | 12% | 21% | 21% | 21% |
+| count | 60 | 18% | 25% | 43% | 50% | 52% | 50% |
+| date_math | 7 | 29% | 29% | 71% | 71% | 57% | 57% |
+| dependent_part | 5 | 0% | 0% | 20% | 20% | 0% | 20% |
+| external_knowledge | 2 | 0% | 50% | 0% | 0% | 0% | 0% |
+| filter | 45 | 11% | 7% | 27% | 33% | 36% | 27% |
+| group_by | 21 | 19% | 33% | 29% | 33% | 43% | 48% |
+| judgment | 15 | 0% | 0% | 0% | 0% | 0% | 0% |
+| location | 18 | 28% | 50% | 44% | 44% | 44% | 50% |
+| missing_values | 7 | 0% | 29% | 43% | 43% | 43% | 43% |
+| multi_part | 13 | 0% | 0% | 8% | 8% | 0% | 8% |
+| multi_value | 14 | 7% | 50% | 36% | 36% | 29% | 36% |
+| ranking | 45 | 11% | 20% | 13% | 20% | 22% | 20% |
+| rate | 29 | 10% | 10% | 28% | 31% | 28% | 24% |
+| renamed_category | 16 | 0% | 6% | 38% | 50% | 50% | 50% |
+| time | 70 | 16% | 21% | 19% | 26% | 26% | 27% |
 
 ### Why answers failed
 
-| Outcome | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions |
-|---|--:|--:|--:|--:|--:|
-| passed | 24 | 34 | 51 | 60 | 60 |
-| parse_error | 6 | 0 | 0 | 0 | 1 |
-| unknown_table | 0 | 0 | 0 | 0 | 2 |
-| unknown_column | 4 | 24 | 29 | 7 | 27 |
-| execution_error | 26 | 6 | 14 | 7 | 5 |
-| wrong_result | 90 | 86 | 56 | 75 | 53 |
-| missing_parts | 0 | 0 | 0 | 1 | 2 |
+| Outcome | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions | s5_ready_tables |
+|---|--:|--:|--:|--:|--:|--:|
+| passed | 24 | 34 | 51 | 60 | 60 | 59 |
+| parse_error | 6 | 0 | 0 | 0 | 1 | 1 |
+| unknown_table | 0 | 0 | 0 | 0 | 2 | 3 |
+| unknown_column | 4 | 24 | 29 | 7 | 27 | 21 |
+| execution_error | 26 | 6 | 14 | 7 | 5 | 11 |
+| wrong_result | 90 | 86 | 56 | 75 | 53 | 53 |
+| missing_parts | 0 | 0 | 0 | 1 | 2 | 2 |
 
 ### Repair step
 
 Questions whose first SQL couldn't be used (no SQL, didn't parse, unknown table or column, DuckDB error, timeout) went back to the LLM with the error. A result that runs but is wrong is never retried.
 
-| Questions | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions |
-|---|--:|--:|--:|--:|--:|
-| first SQL unusable, sent to repair | – | – | – | 43 | 53 |
-| SQL ran after repair | – | – | – | 29 | 18 |
-| right after repair | – | – | – | 9 | 6 |
+| Questions | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions | s5_ready_tables |
+|---|--:|--:|--:|--:|--:|--:|
+| first SQL unusable, sent to repair | – | – | – | 43 | 53 | 55 |
+| SQL ran after repair | – | – | – | 29 | 18 | 19 |
+| right after repair | – | – | – | 9 | 6 | 6 |
 
-<details><summary><b>Question by question</b> (65 of 150 questions where the architectures disagree are marked ◆)</summary>
+<details><summary><b>Question by question</b> (69 of 150 questions where the architectures disagree are marked ◆)</summary>
 
 For a question with several parts that failed, the cell also says how many parts were answered (1/3).
 
-| Case | Question | Categories | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions |
-|---|---|---|:-:|:-:|:-:|:-:|:-:|
-| q001 | How many complaints are in the database? | count | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q002 | How many different companies have received at least one complaint? | count, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q003 | How many complaints were submitted by phone? | count, filter | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q004 | How many complaints were received in 2020? | count, time | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q005 | How many complaints were received in March 2024? | count, time | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q006 ◆ | How many complaints are still marked as in progress? | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q007 | How many complaints did companies not respond to on time? | count, boolean_text | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q008 ◆ | How many complaints came from Texas? | count, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q009 ◆ | How many complaints have no state recorded? | count, missing_values, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q010 ◆ | How many complaints were filed against Equifax? | count, company_name | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q011 ◆ | How many complaints came from servicemembers, including veterans and … | count, multi_value | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q012 ◆ | How many complaints came from older Americans (age 62 or older)? | count, multi_value | ❌ unknown_column | ✅ | ✅ | ✅ | ✅ |
-| q013 ◆ | How many complaints came from people who are both older Americans and… | count, multi_value | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q014 | How many complaints have no sub-issue? | count, missing_values | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q015 | How many complaints were sent to the company on the same day the CFPB… | count, date_math | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q016 | How many complaints have a sent-to-company date that is earlier than … | count, date_math | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q017 ◆ | How many complaints have a ZIP code that was completely masked for pr… | count, location | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q018 | How many complaints show only the first three digits of the ZIP code,… | count, location | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q019 ◆ | How many complaints came from Puerto Rico? | count, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q020 | How many complaints came from the U.S. Minor Outlying Islands? | count, location | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q021 ◆ | How many complaints came from military mail addresses (the AA, AE and… | count, location | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q022 ◆ | How many complaints were closed with monetary relief? | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q023 ◆ | How many mortgage complaints were received in 2025? | count, filter, time | ✅ | ❌ execution_error | ✅ | ✅ | ✅ |
-| q024 ◆ | How many debt collection complaints are there? | count, filter | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ |
-| q025 | How many complaints did Wells Fargo receive in 2024? | count, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q026 ◆ | In how many complaints did the company publicly state that it acted a… | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q027 | How many complaints have the company's public response left completel… | count, missing_values | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q028 ◆ | How many student loan complaints were received in 2022? | count, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ |
-| q029 | How many complaints were submitted through each channel (web, phone, … | group_by | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q030 ◆ | How many complaints were received each year? Return the year and the … | group_by, time | ❌ execution_error | ✅ | ✅ | ✅ | ✅ |
-| q031 ◆ | How many complaints got each type of company response, including comp… | group_by, missing_values | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q032 ◆ | How many complaints were received in each month of 2025? Return the m… | group_by, time | ❌ execution_error | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q033 ◆ | For each year, how many complaints were submitted by fax? Return the … | group_by, time, filter | ❌ execution_error | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q034 ◆ | How many complaints came from each US Census region (Northeast, Midwe… | group_by, location, external_knowledge | ❌ unknown_column | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q035 ◆ | How many complaints came from each West Coast state (California, Oreg… | group_by, location | ✅ | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q036 | How many complaints did Experian receive each year? Return the year a… | group_by, time, company_name | ❌ execution_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q037 ◆ | How many mortgage complaints of each mortgage type were received in 2… | group_by, filter, time | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q038 | How many complaints were received about each product in 2025? | group_by, time | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q039 | How many complaints from servicemembers were received in each year fr… | group_by, multi_value, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q040 ◆ | How many complaints did each of the three nationwide credit bureaus (… | group_by, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ | ✅ |
-| q041 | Which 5 companies received the most complaints? Return each company a… | ranking, company_name | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q042 | Which 10 states had the most complaints? Return the two-letter state … | ranking, location | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q043 ◆ | Which company received the most debt collection complaints, and how m… | ranking, filter, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ |
-| q044 ◆ | What were the 5 most common issues in complaints received in 2025, an… | ranking, time | ✅ | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result |
-| q045 ◆ | Which year had the most complaints, and how many? | ranking, time | ❌ execution_error | ✅ | ✅ | ✅ | ✅ |
-| q046 ◆ | Which 3 companies had the most mortgage complaints in 2024? Return ea… | ranking, filter, time, company_name | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q047 ◆ | Which 5 states had the most complaints from older Americans? Return t… | ranking, multi_value, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
-| q048 ◆ | Which company had the most complaints that it did not respond to on t… | ranking, boolean_text, company_name | ❌ parse_error | ❌ unknown_column | ❌ unknown_column | ✅ | ✅ |
-| q049 | Among companies with at least 10,000 complaints, which 5 have the low… | ranking, rate, boolean_text, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ wrong_result |
-| q050 | Among complaints received in 2025 about incorrect information on a cr… | ranking, filter, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ unknown_column |
-| q051 | What percentage of all complaints received a timely response? | rate, boolean_text, business_metric | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q052 ◆ | What percentage of complaints were submitted through the CFPB website? | rate, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q053 ◆ | Of the complaints that companies have closed, what percentage were cl… | rate, business_metric | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q054 ◆ | Out of all complaints, what percentage were closed with some form of … | rate, business_metric, renamed_category | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q055 | What percentage of Equifax's complaints received a timely response? | rate, company_name, boolean_text | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q056 | For each year from 2015 to 2025, what percentage of complaints receiv… | rate, time, group_by, boolean_text | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q057 ◆ | What percentage of all complaints are against the three nationwide cr… | rate, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ✅ | ❌ unknown_column |
-| q058 ◆ | What percentage of complaints have a complete, unmasked 5-digit ZIP c… | rate, location | ✅ | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q059 ◆ | What percentage of complaints received in 2025 came from servicemembe… | rate, multi_value, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q060 ◆ | In what percentage of complaints did the company publish a public sta… | rate, business_metric, missing_values | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q061 ◆ | What percentage of debt collection complaints were closed with an exp… | rate, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q062 ◆ | What percentage of complaints submitted by phone received a timely re… | rate, filter, boolean_text | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q063 | What percentage of complaints received in 2025 were referrals? | rate, filter, time | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
-| q064 | On average, how many days pass between the CFPB receiving a complaint… | average, date_math, missing_values | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q065 ◆ | What is the median number of days between the CFPB receiving a compla… | average, date_math | ❌ execution_error | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q066 ◆ | For each year from 2012 to 2016, what was the average number of days … | average, date_math, time, group_by | ❌ parse_error | ❌ wrong_result | ✅ | ✅ | ❌ wrong_result |
-| q067 ◆ | What is the longest number of days any complaint took to be sent to t… | date_math | ❌ parse_error | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q068 | On average, how many complaints were received per day in 2025? | average, time | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q069 | On average, how many complaints does each company have? | average, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q070 | How many complaints about credit cards are there across all years? | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q071 ◆ | How many complaints about prepaid cards are there across all years? | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ |
-| q072 ◆ | How many complaints about checking or savings accounts are there acro… | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q073 ◆ | How many complaints about vehicle loans or leases are there across al… | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q074 | How many complaints about credit reports or other consumer reports (n… | renamed_category, time, group_by | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q075 | How many complaints about collecting medical debt are there across al… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q076 | How many mortgage complaints were about conventional home mortgages, … | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q077 | How many student loan complaints about private (non-federal) student … | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q078 | How many complaints were about incorrect information on a credit repo… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q079 ◆ | How many complaints were about a problem with a company's investigati… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q080 ◆ | How many complaints were received in 2016 about what CFPB now calls c… | renamed_category, time | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q081 | How many complaints are there in each of CFPB's current product categ… | renamed_category, group_by | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q082 ◆ | Using CFPB's current product categories, which product had the most c… | renamed_category, ranking, time | ❌ wrong_result | ✅ | ❌ unknown_column | ✅ | ✅ |
-| q083 | How many complaints about money transfers, virtual currency or other … | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column |
-| q084 ◆ | For each of the three nationwide credit bureaus (Equifax, Experian an… | rate, company_name, boolean_text, group_by | ❌ wrong_result | ❌ execution_error | ❌ execution_error | ❌ wrong_result | ✅ |
-| q085 | How many complaints were closed with an explanation but not responded… | count, filter, boolean_text | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q086 ◆ | How many complaints from California were submitted by postal mail? | count, filter, location | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q087 | How many complaints were received in the first quarter of 2026? | count, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q088 ◆ | How many complaints were received on a Saturday or Sunday in 2025? | count, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ❌ execution_error |
-| q089 | What are the earliest and the latest dates on which a complaint was r… | time | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q090 ◆ | How many complaints has Navient received? | count, company_name | ❌ wrong_result | ❌ unknown_column | ✅ | ✅ | ✅ |
-| q091 | How many complaints did PayPal receive in 2025? | count, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q092 | How many complaints are about Coinbase? | count, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q093 ◆ | How many credit card complaints has JPMorgan Chase received across al… | count, company_name, renamed_category | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q094 ◆ | What percentage of complaints from older Americans were closed with m… | rate, multi_value | ❌ unknown_column | ❌ wrong_result | ✅ | ✅ | ❌ wrong_result |
-| q095 ◆ | How many different issues appear in complaints received in 2025? | count, time | ✅ | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result |
-| q096 | How many complaints received in 2025 came from states in the South ce… | count, location, external_knowledge, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result |
-| q097 ◆ | Which product had the highest percentage of complaints not responded … | rate, ranking, time, boolean_text | ❌ wrong_result | ✅ | ❌ execution_error | ❌ execution_error | ❌ unknown_column |
-| q098 | How many complaints have a malformed ZIP code, one that is neither fi… | count, location, missing_values | ❌ execution_error | ❌ execution_error | ❌ execution_error | ❌ wrong_result | ❌ wrong_result |
-| q099 | How many complaints were received between July 1, 2023 and June 30, 2… | count, time | ✅ | ✅ | ✅ | ✅ | ✅ |
-| q100 | How many complaints received in 2025 are still in progress? | count, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q101 | How many complaints did Chase get last year? | count, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
-| q102 ◆ | How many complaints came in last month? | count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
-| q103 | How many complaints have come in so far this year, and how many had c… | count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q104 | What share of last year's complaints were about credit reports? | rate, filter, time | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result |
-| q105 | Which 5 companies had the biggest increase in complaints from 2024 to… | ranking, company_name, time | ❌ parse_error | ❌ unknown_column | ❌ unknown_column | ❌ execution_error | ❌ unknown_column |
-| q106 | Which company got the most complaints about crypto last year? | ranking, filter, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ execution_error | ❌ wrong_result |
-| q107 ◆ | In which year did crypto complaints peak? | ranking, filter, time, group_by | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ✅ |
-| q108 | What do people complain about most with Capital One these days? | ranking, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q109 ◆ | Which state filed the most complaints about debt collectors last year? | ranking, location, filter, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
-| q110 | How many servicemembers complained about their mortgage last year? | count, multi_value, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ parse_error |
-| q111 | For each of the big banks, what share of last year's complaints ended… | rate, company_name, business_metric, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q112 | Over the last 3 years, which 3 credit card companies gave consumers m… | ranking, rate, company_name, business_metric, filter | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column |
-| q113 ◆ | How many complaints are still waiting for a company response? | count, business_metric | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ |
-| q114 ◆ | How many complaints did older Americans file last year? | count, multi_value, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q115 | Which 3 companies most often failed to respond on time this year? | ranking, rate, company_name, boolean_text, time | ❌ parse_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q116 | Which 3 products had the highest share of complaints closed with mone… | ranking, rate, business_metric, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ unknown_column |
-| q117 ◆ | How many complaints did each of the three credit bureaus get this yea… | count, company_name, group_by, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ✅ |
-| q118 ◆ | What were the 3 most common complaints about mortgages last year? | ranking, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ |
-| q119 | How many student loan complaints were there each year from 2020 to 20… | group_by, filter, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q120 | Which 5 companies got the most complaints from servicemembers last ye… | ranking, multi_value, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q121 ◆ | Which 3 states had the most complaints from older Americans last year? | ranking, location, multi_value, time | ✅ | ✅ | ❌ unknown_column | ❌ wrong_result | ❌ unknown_table |
-| q122 | How many complaints last year took more than a week to reach the comp… | count, date_math, time | ❌ execution_error | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column |
-| q123 ◆ | Which 3 companies got the most debt collection complaints last year? | ranking, company_name, filter, time | ✅ | ✅ | ❌ unknown_column | ✅ | ❌ wrong_result |
-| q124 | Did Chase or Bank of America get more complaints this year? | ranking, company_name, time | ❌ execution_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
-| q125 | What share of Wells Fargo's complaints last year were about mortgages? | rate, company_name, filter, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column |
-| q126 | What is the most serious complaint people file? | judgment, ranking | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ execution_error | ❌ unknown_column |
-| q127 | How many serious complaints were there last year? | judgment, count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q128 | What share of Chase's complaints are serious? | judgment, rate, company_name | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ execution_error |
-| q129 | Which checking account providers are the safest? | judgment, ranking, company_name, filter | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ wrong_result | ❌ wrong_result |
-| q130 | Is Wells Fargo or Bank of America worse when it comes to serious comp… | judgment, rate, company_name | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q131 | What are the most serious problems people have with debt collectors? | judgment, ranking, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q132 | Are serious complaints going up? Give the number for each year from 2… | judgment, group_by, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q133 | Which 5 companies got the largest number of serious complaints from o… | judgment, ranking, multi_value, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
-| q134 | What share of crypto complaints this year were serious? | judgment, rate, filter, time | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column |
-| q135 | Which companies are the riskiest when it comes to debt collection? | judgment, ranking, company_name, filter | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result |
-| q136 | Which 3 companies had the most serious complaints about checking acco… | judgment, ranking, company_name, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column |
-| q137 | What are the most serious complaints, which companies have them, and … | judgment, ranking, company_name, multi_part | ❌ wrong_result 0/3 | ❌ wrong_result 0/3 | ❌ unknown_column 0/3 | ❌ wrong_result 0/3 | ❌ wrong_result 0/3 |
-| q138 | How many complaints did Wells Fargo get last year, and what were its … | count, ranking, company_name, time, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_table 0/2 |
-| q139 | Which state filed the most debt collection complaints last year, and … | ranking, location, company_name, filter, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ execution_error 0/2 | ❌ execution_error 0/2 | ❌ wrong_result 0/2 |
-| q140 | How many crypto complaints have there been this year, and which compa… | count, ranking, filter, company_name, time, multi_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ missing_parts 1/2 |
-| q141 ◆ | What's the most common student loan complaint lately, and which compa… | ranking, filter, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ execution_error 0/2 | ✅ | ✅ | ❌ unknown_column 0/2 |
-| q142 | Which product got the most complaints last month, and what were its 3… | ranking, filter, time, multi_part, dependent_part | ❌ execution_error 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ missing_parts 1/2 | ❌ missing_parts 1/2 |
-| q143 | How many complaints did each of the big banks get last year, and whic… | count, rate, ranking, company_name, boolean_text, time, multi_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 |
-| q144 | What share of money transfer complaints are serious, and which money … | judgment, rate, ranking, company_name, filter, multi_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 |
-| q145 | Not counting the credit bureaus, which company's complaints grew the … | ranking, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 |
-| q146 | How many scam complaints were there last year, and which 3 companies … | count, ranking, company_name, time, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 |
-| q147 | What are the 3 most common complaints from older Americans in the las… | judgment, count, ranking, multi_value, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 |
-| q148 | Which credit card companies are the riskiest, and which are the safes… | judgment, ranking, company_name, filter, multi_part | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 |
-| q149 | Apart from the credit bureaus, which company got the most complaints … | ranking, multi_value, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 |
-| q150 | Which 3 companies most often publicly disputed the facts in complaint… | ranking, rate, company_name, business_metric | ❌ parse_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
+| Case | Question | Categories | s0_raw_schema | s1_clean_tables | s2_semantic_layer | s3_sql_repair | s4_definitions | s5_ready_tables |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| q001 | How many complaints are in the database? | count | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q002 | How many different companies have received at least one complaint? | count, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q003 | How many complaints were submitted by phone? | count, filter | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q004 | How many complaints were received in 2020? | count, time | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q005 | How many complaints were received in March 2024? | count, time | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q006 ◆ | How many complaints are still marked as in progress? | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q007 | How many complaints did companies not respond to on time? | count, boolean_text | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q008 ◆ | How many complaints came from Texas? | count, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q009 ◆ | How many complaints have no state recorded? | count, missing_values, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q010 ◆ | How many complaints were filed against Equifax? | count, company_name | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q011 ◆ | How many complaints came from servicemembers, including veterans and … | count, multi_value | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q012 ◆ | How many complaints came from older Americans (age 62 or older)? | count, multi_value | ❌ unknown_column | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q013 ◆ | How many complaints came from people who are both older Americans and… | count, multi_value | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q014 | How many complaints have no sub-issue? | count, missing_values | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
+| q015 | How many complaints were sent to the company on the same day the CFPB… | count, date_math | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q016 | How many complaints have a sent-to-company date that is earlier than … | count, date_math | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q017 ◆ | How many complaints have a ZIP code that was completely masked for pr… | count, location | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q018 | How many complaints show only the first three digits of the ZIP code,… | count, location | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q019 ◆ | How many complaints came from Puerto Rico? | count, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q020 | How many complaints came from the U.S. Minor Outlying Islands? | count, location | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q021 ◆ | How many complaints came from military mail addresses (the AA, AE and… | count, location | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q022 ◆ | How many complaints were closed with monetary relief? | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q023 ◆ | How many mortgage complaints were received in 2025? | count, filter, time | ✅ | ❌ execution_error | ✅ | ✅ | ✅ | ❌ execution_error |
+| q024 ◆ | How many debt collection complaints are there? | count, filter | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ | ✅ |
+| q025 | How many complaints did Wells Fargo receive in 2024? | count, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q026 ◆ | In how many complaints did the company publicly state that it acted a… | count, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q027 | How many complaints have the company's public response left completel… | count, missing_values | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q028 ◆ | How many student loan complaints were received in 2022? | count, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ | ❌ execution_error |
+| q029 | How many complaints were submitted through each channel (web, phone, … | group_by | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q030 ◆ | How many complaints were received each year? Return the year and the … | group_by, time | ❌ execution_error | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q031 ◆ | How many complaints got each type of company response, including comp… | group_by, missing_values | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q032 ◆ | How many complaints were received in each month of 2025? Return the m… | group_by, time | ❌ execution_error | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
+| q033 ◆ | For each year, how many complaints were submitted by fax? Return the … | group_by, time, filter | ❌ execution_error | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q034 ◆ | How many complaints came from each US Census region (Northeast, Midwe… | group_by, location, external_knowledge | ❌ unknown_column | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q035 ◆ | How many complaints came from each West Coast state (California, Oreg… | group_by, location | ✅ | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
+| q036 ◆ | How many complaints did Experian receive each year? Return the year a… | group_by, time, company_name | ❌ execution_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
+| q037 ◆ | How many mortgage complaints of each mortgage type were received in 2… | group_by, filter, time | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q038 | How many complaints were received about each product in 2025? | group_by, time | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q039 | How many complaints from servicemembers were received in each year fr… | group_by, multi_value, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q040 ◆ | How many complaints did each of the three nationwide credit bureaus (… | group_by, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ | ✅ | ✅ |
+| q041 | Which 5 companies received the most complaints? Return each company a… | ranking, company_name | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q042 | Which 10 states had the most complaints? Return the two-letter state … | ranking, location | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q043 ◆ | Which company received the most debt collection complaints, and how m… | ranking, filter, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ | ❌ unknown_column |
+| q044 ◆ | What were the 5 most common issues in complaints received in 2025, an… | ranking, time | ✅ | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q045 ◆ | Which year had the most complaints, and how many? | ranking, time | ❌ execution_error | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q046 ◆ | Which 3 companies had the most mortgage complaints in 2024? Return ea… | ranking, filter, time, company_name | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q047 ◆ | Which 5 states had the most complaints from older Americans? Return t… | ranking, multi_value, location | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q048 ◆ | Which company had the most complaints that it did not respond to on t… | ranking, boolean_text, company_name | ❌ parse_error | ❌ unknown_column | ❌ unknown_column | ✅ | ✅ | ✅ |
+| q049 | Among companies with at least 10,000 complaints, which 5 have the low… | ranking, rate, boolean_text, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ wrong_result | ❌ wrong_result |
+| q050 | Among complaints received in 2025 about incorrect information on a cr… | ranking, filter, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column |
+| q051 | What percentage of all complaints received a timely response? | rate, boolean_text, business_metric | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q052 ◆ | What percentage of complaints were submitted through the CFPB website? | rate, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q053 ◆ | Of the complaints that companies have closed, what percentage were cl… | rate, business_metric | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ❌ wrong_result |
+| q054 ◆ | Out of all complaints, what percentage were closed with some form of … | rate, business_metric, renamed_category | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q055 | What percentage of Equifax's complaints received a timely response? | rate, company_name, boolean_text | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q056 | For each year from 2015 to 2025, what percentage of complaints receiv… | rate, time, group_by, boolean_text | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q057 ◆ | What percentage of all complaints are against the three nationwide cr… | rate, company_name | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ✅ | ❌ unknown_column | ❌ unknown_column |
+| q058 ◆ | What percentage of complaints have a complete, unmasked 5-digit ZIP c… | rate, location | ✅ | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q059 ◆ | What percentage of complaints received in 2025 came from servicemembe… | rate, multi_value, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q060 ◆ | In what percentage of complaints did the company publish a public sta… | rate, business_metric, missing_values | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q061 ◆ | What percentage of debt collection complaints were closed with an exp… | rate, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ❌ wrong_result |
+| q062 ◆ | What percentage of complaints submitted by phone received a timely re… | rate, filter, boolean_text | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q063 | What percentage of complaints received in 2025 were referrals? | rate, filter, time | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result |
+| q064 | On average, how many days pass between the CFPB receiving a complaint… | average, date_math, missing_values | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q065 ◆ | What is the median number of days between the CFPB receiving a compla… | average, date_math | ❌ execution_error | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q066 ◆ | For each year from 2012 to 2016, what was the average number of days … | average, date_math, time, group_by | ❌ parse_error | ❌ wrong_result | ✅ | ✅ | ❌ wrong_result | ❌ wrong_result |
+| q067 ◆ | What is the longest number of days any complaint took to be sent to t… | date_math | ❌ parse_error | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q068 | On average, how many complaints were received per day in 2025? | average, time | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q069 | On average, how many complaints does each company have? | average, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q070 | How many complaints about credit cards are there across all years? | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q071 ◆ | How many complaints about prepaid cards are there across all years? | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ✅ | ✅ |
+| q072 ◆ | How many complaints about checking or savings accounts are there acro… | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q073 ◆ | How many complaints about vehicle loans or leases are there across al… | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q074 | How many complaints about credit reports or other consumer reports (n… | renamed_category, time, group_by | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q075 | How many complaints about collecting medical debt are there across al… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q076 | How many mortgage complaints were about conventional home mortgages, … | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q077 | How many student loan complaints about private (non-federal) student … | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q078 | How many complaints were about incorrect information on a credit repo… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
+| q079 ◆ | How many complaints were about a problem with a company's investigati… | renamed_category, filter | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q080 ◆ | How many complaints were received in 2016 about what CFPB now calls c… | renamed_category, time | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q081 | How many complaints are there in each of CFPB's current product categ… | renamed_category, group_by | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q082 ◆ | Using CFPB's current product categories, which product had the most c… | renamed_category, ranking, time | ❌ wrong_result | ✅ | ❌ unknown_column | ✅ | ✅ | ✅ |
+| q083 | How many complaints about money transfers, virtual currency or other … | renamed_category, count | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q084 ◆ | For each of the three nationwide credit bureaus (Equifax, Experian an… | rate, company_name, boolean_text, group_by | ❌ wrong_result | ❌ execution_error | ❌ execution_error | ❌ wrong_result | ✅ | ❌ execution_error |
+| q085 | How many complaints were closed with an explanation but not responded… | count, filter, boolean_text | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q086 ◆ | How many complaints from California were submitted by postal mail? | count, filter, location | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q087 | How many complaints were received in the first quarter of 2026? | count, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q088 ◆ | How many complaints were received on a Saturday or Sunday in 2025? | count, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ✅ | ❌ execution_error | ❌ execution_error |
+| q089 | What are the earliest and the latest dates on which a complaint was r… | time | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q090 ◆ | How many complaints has Navient received? | count, company_name | ❌ wrong_result | ❌ unknown_column | ✅ | ✅ | ✅ | ✅ |
+| q091 | How many complaints did PayPal receive in 2025? | count, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q092 | How many complaints are about Coinbase? | count, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
+| q093 ◆ | How many credit card complaints has JPMorgan Chase received across al… | count, company_name, renamed_category | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q094 ◆ | What percentage of complaints from older Americans were closed with m… | rate, multi_value | ❌ unknown_column | ❌ wrong_result | ✅ | ✅ | ❌ wrong_result | ✅ |
+| q095 ◆ | How many different issues appear in complaints received in 2025? | count, time | ✅ | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q096 | How many complaints received in 2025 came from states in the South ce… | count, location, external_knowledge, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q097 ◆ | Which product had the highest percentage of complaints not responded … | rate, ranking, time, boolean_text | ❌ wrong_result | ✅ | ❌ execution_error | ❌ execution_error | ❌ unknown_column | ❌ unknown_column |
+| q098 | How many complaints have a malformed ZIP code, one that is neither fi… | count, location, missing_values | ❌ execution_error | ❌ execution_error | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q099 | How many complaints were received between July 1, 2023 and June 30, 2… | count, time | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| q100 ◆ | How many complaints received in 2025 are still in progress? | count, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
+| q101 | How many complaints did Chase get last year? | count, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ unknown_table |
+| q102 ◆ | How many complaints came in last month? | count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ | ❌ wrong_result |
+| q103 ◆ | How many complaints have come in so far this year, and how many had c… | count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ✅ |
+| q104 | What share of last year's complaints were about credit reports? | rate, filter, time | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
+| q105 | Which 5 companies had the biggest increase in complaints from 2024 to… | ranking, company_name, time | ❌ parse_error | ❌ unknown_column | ❌ unknown_column | ❌ execution_error | ❌ unknown_column | ❌ wrong_result |
+| q106 | Which company got the most complaints about crypto last year? | ranking, filter, company_name, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ execution_error | ❌ wrong_result | ❌ unknown_column |
+| q107 ◆ | In which year did crypto complaints peak? | ranking, filter, time, group_by | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ✅ | ❌ parse_error |
+| q108 | What do people complain about most with Capital One these days? | ranking, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q109 ◆ | Which state filed the most complaints about debt collectors last year? | ranking, location, filter, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ unknown_column |
+| q110 | How many servicemembers complained about their mortgage last year? | count, multi_value, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ parse_error | ❌ unknown_column |
+| q111 | For each of the big banks, what share of last year's complaints ended… | rate, company_name, business_metric, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ execution_error |
+| q112 | Over the last 3 years, which 3 credit card companies gave consumers m… | ranking, rate, company_name, business_metric, filter | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column |
+| q113 ◆ | How many complaints are still waiting for a company response? | count, business_metric | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ | ✅ | ✅ |
+| q114 ◆ | How many complaints did older Americans file last year? | count, multi_value, time | ❌ wrong_result | ✅ | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q115 | Which 3 companies most often failed to respond on time this year? | ranking, rate, company_name, boolean_text, time | ❌ parse_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_table |
+| q116 ◆ | Which 3 products had the highest share of complaints closed with mone… | ranking, rate, business_metric, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ unknown_column | ✅ |
+| q117 ◆ | How many complaints did each of the three credit bureaus get this yea… | count, company_name, group_by, time | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ✅ | ✅ |
+| q118 ◆ | What were the 3 most common complaints about mortgages last year? | ranking, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ✅ | ❌ unknown_column |
+| q119 | How many student loan complaints were there each year from 2020 to 20… | group_by, filter, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column |
+| q120 | Which 5 companies got the most complaints from servicemembers last ye… | ranking, multi_value, company_name, time | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q121 ◆ | Which 3 states had the most complaints from older Americans last year? | ranking, location, multi_value, time | ✅ | ✅ | ❌ unknown_column | ❌ wrong_result | ❌ unknown_table | ❌ wrong_result |
+| q122 | How many complaints last year took more than a week to reach the comp… | count, date_math, time | ❌ execution_error | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column |
+| q123 ◆ | Which 3 companies got the most debt collection complaints last year? | ranking, company_name, filter, time | ✅ | ✅ | ❌ unknown_column | ✅ | ❌ wrong_result | ❌ wrong_result |
+| q124 | Did Chase or Bank of America get more complaints this year? | ranking, company_name, time | ❌ execution_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_table |
+| q125 | What share of Wells Fargo's complaints last year were about mortgages? | rate, company_name, filter, time | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column |
+| q126 | What is the most serious complaint people file? | judgment, ranking | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ execution_error | ❌ unknown_column | ❌ wrong_result |
+| q127 | How many serious complaints were there last year? | judgment, count, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column |
+| q128 | What share of Chase's complaints are serious? | judgment, rate, company_name | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result | ❌ execution_error | ❌ unknown_column |
+| q129 | Which checking account providers are the safest? | judgment, ranking, company_name, filter | ❌ wrong_result | ❌ unknown_column | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ execution_error |
+| q130 | Is Wells Fargo or Bank of America worse when it comes to serious comp… | judgment, rate, company_name | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q131 | What are the most serious problems people have with debt collectors? | judgment, ranking, filter | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column |
+| q132 | Are serious complaints going up? Give the number for each year from 2… | judgment, group_by, time | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q133 | Which 5 companies got the largest number of serious complaints from o… | judgment, ranking, multi_value, company_name | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q134 | What share of crypto complaints this year were serious? | judgment, rate, filter, time | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column | ❌ unknown_column | ❌ wrong_result |
+| q135 | Which companies are the riskiest when it comes to debt collection? | judgment, ranking, company_name, filter | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ wrong_result | ❌ wrong_result |
+| q136 | Which 3 companies had the most serious complaints about checking acco… | judgment, ranking, company_name, filter, time | ❌ wrong_result | ❌ wrong_result | ❌ execution_error | ❌ wrong_result | ❌ unknown_column | ❌ wrong_result |
+| q137 | What are the most serious complaints, which companies have them, and … | judgment, ranking, company_name, multi_part | ❌ wrong_result 0/3 | ❌ wrong_result 0/3 | ❌ unknown_column 0/3 | ❌ wrong_result 0/3 | ❌ wrong_result 0/3 | ❌ wrong_result 0/3 |
+| q138 | How many complaints did Wells Fargo get last year, and what were its … | count, ranking, company_name, time, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_table 0/2 | ❌ execution_error 0/2 |
+| q139 | Which state filed the most debt collection complaints last year, and … | ranking, location, company_name, filter, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ execution_error 0/2 | ❌ execution_error 0/2 | ❌ wrong_result 0/2 | ❌ missing_parts 1/2 |
+| q140 | How many crypto complaints have there been this year, and which compa… | count, ranking, filter, company_name, time, multi_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ missing_parts 1/2 | ❌ missing_parts 1/2 |
+| q141 ◆ | What's the most common student loan complaint lately, and which compa… | ranking, filter, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ execution_error 0/2 | ✅ | ✅ | ❌ unknown_column 0/2 | ✅ |
+| q142 | Which product got the most complaints last month, and what were its 3… | ranking, filter, time, multi_part, dependent_part | ❌ execution_error 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ missing_parts 1/2 | ❌ missing_parts 1/2 | ❌ wrong_result 0/2 |
+| q143 | How many complaints did each of the big banks get last year, and whic… | count, rate, ranking, company_name, boolean_text, time, multi_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ execution_error 0/2 |
+| q144 | What share of money transfer complaints are serious, and which money … | judgment, rate, ranking, company_name, filter, multi_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ execution_error 0/2 |
+| q145 | Not counting the credit bureaus, which company's complaints grew the … | ranking, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 |
+| q146 | How many scam complaints were there last year, and which 3 companies … | count, ranking, company_name, time, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 |
+| q147 | What are the 3 most common complaints from older Americans in the las… | judgment, count, ranking, multi_value, multi_part | ❌ execution_error 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 |
+| q148 | Which credit card companies are the riskiest, and which are the safes… | judgment, ranking, company_name, filter, multi_part | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 |
+| q149 | Apart from the credit bureaus, which company got the most complaints … | ranking, multi_value, company_name, time, multi_part, dependent_part | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ wrong_result 0/2 | ❌ unknown_column 0/2 | ❌ unknown_column 0/2 |
+| q150 | Which 3 companies most often publicly disputed the facts in complaint… | ranking, rate, company_name, business_metric | ❌ parse_error | ❌ unknown_column | ❌ wrong_result | ❌ wrong_result | ❌ unknown_column | ❌ unknown_column |
 
 </details>
 
@@ -456,6 +458,7 @@ Each architecture's runs in order. A run is compared only with the previous run 
 | s3_sql_repair | full · llama3.2 · 100 | 2026-12-05 15:23 | `dd05fb7de9c1455a` | new branch: a0-a3 recreated as s0-s3, same content | 64.0% | first run |
 | s3_sql_repair | full · llama3.2 · 150 | 2026-12-06 01:12 | `9f57e8e877d04728` | benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint | 40.0% | first run |
 | s4_definitions | full · llama3.2 · 150 | 2026-12-06 03:58 | `da305eea6804d76c` | first version: the approved meanings of 18 vague words, found by code | 40.0% | first run |
+| s5_ready_tables | full · llama3.2 · 150 | 2026-12-06 13:58 | `1ca4f4b37694193b` | first version: ready severity and time columns, and two ready rankings, for the hard words | 39.3% | first run |
 
 ## Run history
 
@@ -463,6 +466,7 @@ Every run, newest first. Each tweak to an architecture changes its fingerprint; 
 
 | Started (UTC) | Dataset | Model | Architecture | Fingerprint | Accuracy | Cases | Commit · shared code | Note |
 |---|---|---|---|---|--:|--:|---|---|
+| 2026-12-06 13:58 | full | llama3.2 | [s5_ready_tables](runs/20261206T135814Z_full_llama3.2__s5_ready_tables.json) | `1ca4f4b37694193b` | 39.3% | 59/150 | `d609f7b+dirty` · `608d55d19f20` | first version: ready severity and time columns, and two ready rankings, for the hard words |
 | 2026-12-06 03:58 | full | llama3.2 | [s4_definitions](runs/20261206T035801Z_full_llama3.2__s4_definitions.json) | `da305eea6804d76c` | 40.0% | 60/150 | `6f0a62f+dirty` · `608d55d19f20` | first version: the approved meanings of 18 vague words, found by code |
 | 2026-12-06 02:05 | full | llama3.2 | [s4_definitions](runs/20261206T020525Z_full_llama3.2__s4_definitions.json) (incomplete) | `da305eea6804d76c` | 52.3% | 57/109 | `6f0a62f+dirty` · `fe0914656be8` | first version: the approved meanings of 18 vague words, found by code |
 | 2026-12-06 01:12 | full | llama3.2 | [s3_sql_repair](runs/20261206T002331Z_full_llama3.2__s3_sql_repair.json) | `9f57e8e877d04728` | 40.0% | 60/150 | `6f0a62f+dirty` · `cb713755c95a` | benchmark v2: 150 questions on the frozen drafts; s2's about sentence now says every complaint |

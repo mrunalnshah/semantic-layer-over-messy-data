@@ -60,15 +60,15 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"]
     end
     subgraph PLANNED ["Planned, in this order"]
         direction LR
-        S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+        S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
     BUILT --> PLANNED
-    class S0,S1,S2,S3,S4 built
-    class S5,S6,S7,S8,S9 planned
+    class S0,S1,S2,S3,S4,S5 built
+    class S6,S7,S8,S9 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -82,13 +82,13 @@ flowchart TB
 | [s2](#s2-semantic-layer) | What every table and column means, allowed values, 15 metrics, a glossary | dbt's YAML | accuracy against s1 | built · 34% |
 | [s3](#s3-sql-repair) | SQL that can't run goes back to the LLM once, with the error | Ollama, a second chat turn | accuracy against s2; repairs that worked | built · 40% |
 | [s4](#s4-definitions) | Approved meanings for judgment words, looked up by code | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; words found | built · 40% |
-| [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | planned |
+| [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | built · 39% |
 | [s6](#s6-question-plan) | Complete parts, in order, scope per part; code builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | planned |
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | DuckDB fuzzy matching, aliases; embeddings later | names matched; company and nickname questions | planned |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
 
-Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -208,7 +208,7 @@ flowchart LR
 - **Adds:** dbt tables that precompute what the hard words need. For example, each complaint with its severity tier, and each company's share of serious complaints per product over the last 3 years, with the 500-complaint minimum. The LLM then writes one short query.
 - **Why:** ranking companies by serious complaints takes about 8 SQL steps: join the severity table, keep the last 3 years, apply the minimum, compute the shares, rank within each product. A 3B model can't write that reliably.
 - **Tools:** dbt-duckdb, with the severity table as a source.
-- **Status:** planned. The exact tables are chosen when s5 is built, from the definitions, never from benchmark questions. s4's run adds one input: the model drops the join that a time word's SQL needs, so ready-made time windows may help as much as the severity tables.
+- **Status:** built by Mrunal ([s5_ready_tables](../architecture/s5_ready_tables/)); 39%, 0.7 points below s4: 8 won and 9 lost, within noise. The model used the ready columns and tables, and the `last_day` errors are gone, but the mistakes moved to joins, aliases and ranking queries that return extra rows; severity and ranking questions stay at 0 of 19. Decided 2026-12-06: s5 has its own dbt project and schema, with views of s1's tables (no copy); every complaint carries its severity and a yes/no column per time word, since s4's run showed the model drops the join a time word's SQL needs; two ready rankings, `company_severity` and `serious_issues`; and the definitions' SQL points to them. On the full data, every ready column and table matches terms.yaml's SQL run on the raw table.
 
 ### s6: Question plan
 
@@ -409,6 +409,7 @@ On the 150 questions:
 | s2 against s1 | +11.3 pts | 27 | 10 | 0.8% | beyond noise |
 | s3 against s2 | +6.0 pts | 9 | 0 | 0.4% | beyond noise |
 | s4 against s3 | +0.0 pts | 6 | 6 | 100% | within noise |
+| s5 against s4 | −0.7 pts | 8 | 9 | 100% | within noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
 

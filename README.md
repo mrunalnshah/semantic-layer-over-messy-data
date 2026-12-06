@@ -56,7 +56,7 @@ The **benchmark** ([eval/](eval/README.md)) asks every step the same questions, 
 
 The vague words have one written-down meaning each, in [definitions/](definitions/README.md).
 
-**Status:** steps s0 to s4 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40% and 40% ([results/REPORT.md](results/REPORT.md)).
+**Status:** steps s0 to s5 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40%, 40% and 39% ([results/REPORT.md](results/REPORT.md)).
 - The 50 real-user questions and their definitions are drafts, awaiting review ([eval/REVIEW.md](eval/REVIEW.md)).
 - Next: re-test s0 to s3 on all 150, then build s4 (definitions).
 

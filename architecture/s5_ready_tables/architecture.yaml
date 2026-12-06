@@ -1,0 +1,14 @@
+# s5: s4 plus ready tables for the hard words.
+title: Ready tables for the hard words
+author: Mrunal Shah
+summary: >
+  s4, plus tables built ahead of time for what the vague words need. Every complaint
+  carries its severity and a yes/no column for each time word. Each company's share of
+  serious complaints, with its worst and safest rank, and the serious issues ranked by
+  how often they are filed, are ready per time window and product. The definitions in
+  the prompt point to these, so the SQL stays short. The difference from s4 is the value
+  of ready tables over SQL the model has to put together.
+tables: self
+builds_on: s4_definitions
+pipeline:
+  repair: 1

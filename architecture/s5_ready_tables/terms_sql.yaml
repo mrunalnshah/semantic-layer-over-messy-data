@@ -1,0 +1,60 @@
+# How each approved term in definitions/terms.yaml applies to s5's tables.
+#
+# The meanings are the approved ones in terms.yaml, and they don't change here. Only the
+# SQL is rewritten, now for s5's ready columns and tables, so it is short. Aliases:
+#   f fct_complaints   c dim_company   p dim_product   cs company_severity   si serious_issues
+# {window} is filled in by code (context.py): the time word found, else the one year the
+# question names, else 'last 3 years'. The worst and the safest have three forms, and code
+# picks the one the question needs.
+
+last_year: f.in_last_year (in company_severity and serious_issues, time_window = 'last year')
+this_year: f.in_this_year (in company_severity and serious_issues, time_window = 'this year')
+same_period_last_year: f.in_same_period_last_year (in company_severity and serious_issues, time_window = 'same period last year')
+last_month: f.in_last_month (in company_severity and serious_issues, time_window = 'last month')
+recently: f.in_last_12_months (in company_severity and serious_issues, time_window = 'last 12 months')
+last_3_years: f.in_last_3_years (in company_severity and serious_issues, time_window = 'last 3 years')
+
+serious: f.severity_tier = 'high'
+most_serious_complaints: >
+  SELECT si.issue, si.sub_issue, si.complaints FROM serious_issues si
+  WHERE si.time_window = '{window}' AND si.product IS NULL ORDER BY si.rank LIMIT 3
+  (for one product, si.product = that product, as in dim_product.product)
+worst_companies:
+  product: >
+    SELECT cs.company_name, cs.high_pct, cs.complaints FROM company_severity cs
+    WHERE cs.time_window = '{window}' AND cs.product = <the product, as in dim_product.product>
+    AND cs.worst_rank <= 3 ORDER BY cs.worst_rank
+  no_product: >
+    SELECT cs.product, cs.company_name, cs.high_pct, cs.complaints FROM company_severity cs
+    WHERE cs.time_window = '{window}' AND cs.top_product AND cs.worst_rank <= 3
+    ORDER BY cs.product, cs.worst_rank
+  compare: >
+    SELECT c.company_name, 100.0 * count(*) FILTER (WHERE f.severity_tier = 'high') / count(*) AS high_pct,
+    100.0 * count(*) FILTER (WHERE f.severity_tier = 'medium') / count(*) AS medium_pct, count(*) AS complaints
+    FROM fct_complaints f JOIN dim_company c USING (company_id) WHERE c.company_name IN (<the companies named>)
+    GROUP BY c.company_name ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, c.company_name
+safest_companies:
+  product: >
+    SELECT cs.company_name, cs.high_pct, cs.complaints FROM company_severity cs
+    WHERE cs.time_window = '{window}' AND cs.product = <the product, as in dim_product.product>
+    AND cs.safest_rank <= 3 ORDER BY cs.safest_rank
+  no_product: >
+    SELECT cs.product, cs.company_name, cs.high_pct, cs.complaints FROM company_severity cs
+    WHERE cs.time_window = '{window}' AND cs.top_product AND cs.safest_rank <= 3
+    ORDER BY cs.product, cs.safest_rank
+  compare: >
+    SELECT c.company_name, 100.0 * count(*) FILTER (WHERE f.severity_tier = 'high') / count(*) AS high_pct,
+    100.0 * count(*) FILTER (WHERE f.severity_tier = 'medium') / count(*) AS medium_pct, count(*) AS complaints
+    FROM fct_complaints f JOIN dim_company c USING (company_id) WHERE c.company_name IN (<the companies named>)
+    GROUP BY c.company_name ORDER BY high_pct, medium_pct, complaints DESC, c.company_name
+no_product_named: cs.top_product marks the 4 products; 3 companies for each (rank <= 3)
+company_rate_minimum: HAVING count(*) >= 500 (company_severity holds only companies that pass it)
+
+big_banks: c.company_name IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+credit_bureaus: c.company_name IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+
+money_back: f.company_response = 'Closed with monetary relief'
+still_open: f.company_response = 'In progress'
+
+crypto: p.sub_product = 'Virtual currency'
+scams: f.severity_rule = 'fraud_scam'

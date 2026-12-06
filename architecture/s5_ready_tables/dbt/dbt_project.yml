@@ -1,0 +1,22 @@
+# dbt project: s5's ready tables, built on s1's clean tables and the decided definitions.
+#
+#   s1_clean_tables (source)   -> dim_company, dim_product, dim_issue, dim_location (views)
+#                               -> fct_complaints (table): s1's, plus severity and time columns
+#   definitions (source)       -> the severity of each Issue and Sub-issue pair, as filed
+#   complaint_windows (ephemeral: each complaint once per time window it falls in)
+#                               -> company_severity, serious_issues (tables)
+#
+# Everything builds into s5's own schema (s5_ready_tables). The dimensions are views of
+# s1's tables, not copies. s1 must be built first; if s1 is rebuilt, rebuild s5 too:
+#   uv run python -m pipeline --architecture s5_ready_tables --rebuild
+# What the LLM sees of these tables is documented in models/ready_tables.yml, on top of
+# s1's semantic layer (../context.py merges the two).
+name: cfpb_ready
+version: "1.0.0"
+profile: cfpb
+model-paths: ["models"]
+test-paths: ["tests"]
+
+models:
+  cfpb_ready:
+    +materialized: table

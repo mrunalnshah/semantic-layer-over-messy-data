@@ -9,7 +9,7 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s2_semantic_layer](s2_semantic_layer/) | Mark Wagh | s1's tables | The semantic layer: descriptions, allowed values, metrics and a glossary |
 | [s3_sql_repair](s3_sql_repair/) | Mrunal Shah | s1's tables | Repair: unusable SQL goes back to the LLM once with the error (pipeline: `repair: 1`) |
 | [s4_definitions](s4_definitions/) | Mrunal Shah | s1's tables, plus the `definitions` schema | Definitions: the approved meaning of each vague word the question uses, found by code (`definitions: true`) |
-| s5_ready_tables | | planned | Ready-made tables for the hard words (severity, company rankings) |
+| [s5_ready_tables](s5_ready_tables/) | Mrunal Shah | its own: views of s1's tables, plus ready tables | Ready tables: each complaint's severity and time-word columns, company severity rankings and serious issues, built by dbt; the definitions' SQL points to them |
 | s6_question_plan | | planned | Complete parts, run in order, scope per part; code builds the answer |
 | s7_name_matching | | planned | Company, product and issue names matched with aliases and fuzzy matching: the RAG step |
 | s8_result_checks | | planned | Code checks each result: no rows, ties, odd sizes |
