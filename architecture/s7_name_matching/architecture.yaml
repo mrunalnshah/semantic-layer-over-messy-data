@@ -1,0 +1,16 @@
+# s7: s6 plus name matching: the names users write, matched to the names in the data.
+title: Name matching
+author: Mrunal Shah
+summary: >
+  s6, plus name matching. A company the plan names but the data doesn't hold as written
+  ("Wells Fargo", "BofA") is matched to its real name: a list of short names for the 50
+  largest companies, then the names with the legal endings taken off, then DuckDB's
+  jaro_winkler_similarity. Issue words are matched to the 126 issues by the words they
+  share. The best match is used and named in the answer; with no good match a company
+  part goes to the model, and an issue word is dropped. The difference from s6 is the
+  value of matching names.
+tables: s5_ready_tables
+builds_on: s6_question_plan
+pipeline:
+  repair: 1
+  plan: true

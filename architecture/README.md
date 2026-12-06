@@ -11,7 +11,7 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s4_definitions](s4_definitions/) | Mrunal Shah | s1's tables, plus the `definitions` schema | Definitions: the approved meaning of each vague word the question uses, found by code (`definitions: true`) |
 | [s5_ready_tables](s5_ready_tables/) | Mrunal Shah | its own: views of s1's tables, plus ready tables | Ready tables: each complaint's severity and time-word columns, company severity rankings and serious issues, built by dbt; the definitions' SQL points to them |
 | [s6_question_plan](s6_question_plan/) | Mrunal Shah | s5's tables | The question plan: the LLM splits the question into parts and fills in a form for each; code writes each part's SQL on s5's tables and builds the answer (pipeline: `plan: true`) |
-| s7_name_matching | | planned | Company, product and issue names matched with aliases and fuzzy matching: the RAG step |
+| [s7_name_matching](s7_name_matching/) | Mrunal Shah | s5's tables | Name matching, the RAG step: company names the plan gives matched by short names, legal endings, first words and typos; issue words by the words they share; each match named in the answer |
 | s8_result_checks | | planned | Code checks each result: no rows, ties, odd sizes |
 | s9_worked_examples | | planned | A few fixed examples in the prompt |
 

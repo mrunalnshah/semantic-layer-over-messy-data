@@ -60,15 +60,15 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"]
     end
     subgraph PLANNED ["Planned, in this order"]
         direction LR
-        S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+        S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
     BUILT --> PLANNED
-    class S0,S1,S2,S3,S4,S5,S6 built
-    class S7,S8,S9 planned
+    class S0,S1,S2,S3,S4,S5,S6,S7 built
+    class S8,S9 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -84,11 +84,11 @@ flowchart TB
 | [s4](#s4-definitions) | Approved meanings for judgment words, looked up by code | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; words found | built · 40% |
 | [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | built · 39% |
 | [s6](#s6-question-plan) | The LLM plans the parts; code writes their SQL and builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | built · 37% |
-| [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | DuckDB fuzzy matching, aliases; embeddings later | names matched; company and nickname questions | planned |
+| [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | aliases.csv, name rules in Python; embeddings later | names matched; company and nickname questions | built · 39% |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
 
-Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -266,7 +266,7 @@ flowchart TB
   - The nickname list lives in `architecture/s7_name_matching/aliases.csv`, written for the largest companies by complaint count, never from benchmark questions (decided 2026-12-05).
 - **Why:** users write "BofA"; the data says 'BANK OF AMERICA, NATIONAL ASSOCIATION'. s2's lists of allowed values already cut invented names in failed SQL from 27 (s1) to 2, and matching handles the nicknames. Names are looked up only when the plan lists them, so "safe" never matches 'Safe Harbor Funding LLC'.
 - **Tools:** DuckDB's `jaro_winkler_similarity` for fuzzy matching. For issue wording, an embedding model and DuckDB's cosine similarity. The name index lives in DuckDB, so there is no vector database.
-- **Status:** planned. Details: [where RAG is used](#where-rag-is-used).
+- **Status:** built by Mrunal ([s7_name_matching](../architecture/s7_name_matching/)); 39%, 1.3 points above s6: 10 won and 8 lost, within noise. Real users rose from 30% to 38%. Company matching won 5 questions and lost none. Issue words won 4 and lost 7: leaving out issue words that matched nothing dropped the condition of 5 questions, and 2 issue matches were wrong. Decided 2026-12-06: it builds on s6, so a matched name goes into code's SQL; the short-name list covers the 50 largest companies; issue words match the issue sharing two thirds of them, within the part's product, and are left out when nothing matches; the best match is used and named in the answer. The typo rule (one letter off in a word of 5 letters or more) replaces `jaro_winkler_similarity`, which scores "Acme Lending" against "Ace Lending" as high as a real typo. Details: [where RAG is used](#where-rag-is-used).
 
 ### s8: Result checks
 
@@ -412,6 +412,7 @@ On the 150 questions:
 | s4 against s3 | +0.0 pts | 6 | 6 | 100% | within noise |
 | s5 against s4 | −0.7 pts | 8 | 9 | 100% | within noise |
 | s6 against s5 | −2.0 pts | 22 | 25 | 77% | within noise |
+| s7 against s6 | +1.3 pts | 10 | 8 | 81% | within noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
 

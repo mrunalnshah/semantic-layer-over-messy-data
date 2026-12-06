@@ -9,8 +9,9 @@ builds the answer.
                   else, or it fails   -> the plain path for the part's own question
                                          (context, LLM SQL, repair if on)
                   a part that needs an earlier part's answer gets it through part_sql()
-             -> code builds the answer: one result per part, the reasons, and the
-                vague words the plan had to guess, labeled as guesses
+             -> code builds the answer: one result per part, the reasons, the
+                architecture's notes (such as a name it matched), and the vague words
+                the plan had to guess, labeled as guesses
 
 This module owns the order of work and the answer; the architecture's context.py owns
 what is planned and how a part's SQL is written:
@@ -40,6 +41,7 @@ class Part:
 class Plan:
     parts: list[Part]
     guesses: list[dict] = field(default_factory=list)  # vague words with no approved meaning: {"word", "guess"}
+    notes: list[str] = field(default_factory=list)      # what else the answer should say it assumed, e.g. a matched name
 
 
 def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, timeout_s: float | None) -> Answer:
@@ -49,7 +51,8 @@ def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, 
     plan, reply = arch.module.plan_parts(question, db, model)
     trace = Trace(model=reply.model, prompt=reply.prompt, reply=reply.text, prompt_tokens=reply.prompt_tokens,
                   reply_tokens=reply.reply_tokens, llm_seconds=reply.seconds,
-                  plan={"parts": [asdict(p) for p in plan.parts], "guesses": plan.guesses})
+                  plan={"parts": [asdict(p) for p in plan.parts], "guesses": plan.guesses,
+                        **({"notes": plan.notes} if plan.notes else {})})
     answers: list[Answer] = []
     for part in plan.parts:
         if part.out_of_scope:
@@ -98,6 +101,7 @@ def _combine(question: str, plan: Plan, answers: list[Answer], trace: Trace) -> 
     lines = []
     for n, (part, part_answer) in enumerate(zip(plan.parts, answers), 1):
         lines.append(f"{n}. {part.ask} {part_answer.text}" if len(answers) > 1 else part_answer.text)
+    lines += plan.notes
     for guess in plan.guesses:
         lines.append(f'Guessed, not an approved meaning: "{guess.get("word", "")}" taken as {guess.get("guess", "")}.')
     ran = [a for a in answers if not a.error_type and a.route != "out_of_scope"]
