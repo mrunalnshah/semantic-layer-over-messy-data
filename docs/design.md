@@ -60,15 +60,15 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"]
     end
     subgraph PLANNED ["Planned, in this order"]
         direction LR
-        S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+        S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
     BUILT --> PLANNED
-    class S0,S1,S2,S3,S4,S5 built
-    class S6,S7,S8,S9 planned
+    class S0,S1,S2,S3,S4,S5,S6 built
+    class S7,S8,S9 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -83,12 +83,12 @@ flowchart TB
 | [s3](#s3-sql-repair) | SQL that can't run goes back to the LLM once, with the error | Ollama, a second chat turn | accuracy against s2; repairs that worked | built · 40% |
 | [s4](#s4-definitions) | Approved meanings for judgment words, looked up by code | definitions/, DuckDB schema `definitions` | accuracy on questions that need a definition; words found | built · 40% |
 | [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | built · 39% |
-| [s6](#s6-question-plan) | Complete parts, in order, scope per part; code builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | planned |
+| [s6](#s6-question-plan) | The LLM plans the parts; code writes their SQL and builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | built · 37% |
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | DuckDB fuzzy matching, aliases; embeddings later | names matched; company and nickname questions | planned |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
 
-Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -218,7 +218,8 @@ flowchart TB
     PLAN -->|"out of scope"| WHY["one-line reason"]:::added
     PLAN -->|"in scope"| P
     subgraph EACH ["each part, in order"]
-        P["part"] --> LOOK["look up words · s4"] --> CTX["context · s2, s5"] --> LLM["LLM writes SQL"] --> RUN["check and run<br/>repair · s3"]
+        P["part: a form the code checks"]:::added --> LOOK["look up words · s4"] --> CODE["code writes SQL<br/>on the ready tables · s5"]:::added --> RUN["check and run"]
+        LOOK -->|"no shape for it"| LLM["context · s2, s5<br/>LLM writes SQL, repair · s3"] --> RUN
     end
     RUN -->|"a later part needs this answer:<br/>code puts it in"| P
     RUN --> BUILD["build the answer<br/>code: a table per part, meanings,<br/>caveats, flagged guesses"]:::added
@@ -232,7 +233,7 @@ flowchart TB
 - **Why:** users ask several things at once, parts can depend on each other or be out of scope, and small models invent numbers when they summarize.
 - **A fixed plan, not an agent:** a 3B model picks the wrong tools or loops, and a fixed path can be scored step by step.
 - **Tools:** Ollama's structured output (a JSON schema, as the router already uses); Python builds the answer.
-- **Status:** planned. From s6 on, each run file also records the plan.
+- **Status:** built by Mrunal ([s6_question_plan](../architecture/s6_question_plan/)); 37%, 2.0 points below s5: 22 won and 25 lost, within noise. Real users rose from 10% to 30%, severity and ranking questions from 0 to 6 of 19, and several-part questions from 1 to 3 of 13. Messy-data questions fell from 54% to 41%: when the form has no field for a condition ("no state recorded", "the same day"), code's SQL leaves it out and counts every complaint. Code wrote 134 of the 188 parts' SQL, and valid SQL rose from 76% to 95%. From s6 on, each run file also records the plan. Decided 2026-12-06: the plan fills in a form per part (the kind of answer, product, company, state, measure, grouping, how many), and code writes the SQL on s5's ready tables for counts, shares, breakdowns, the worst and safest companies and the most serious issues. A part code can't write goes s5's way (the model writes its SQL, with repair). A later part can use an earlier part's company, an out-of-scope part gets a one-line reason, and vague words with no approved meaning are labeled as guesses. The plan is a shared switch, `pipeline: plan: true`.
 
 | A user asks | The plan |
 |---|---|
@@ -410,6 +411,7 @@ On the 150 questions:
 | s3 against s2 | +6.0 pts | 9 | 0 | 0.4% | beyond noise |
 | s4 against s3 | +0.0 pts | 6 | 6 | 100% | within noise |
 | s5 against s4 | −0.7 pts | 8 | 9 | 100% | within noise |
+| s6 against s5 | −2.0 pts | 22 | 25 | 77% | within noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
 

@@ -10,7 +10,7 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s3_sql_repair](s3_sql_repair/) | Mrunal Shah | s1's tables | Repair: unusable SQL goes back to the LLM once with the error (pipeline: `repair: 1`) |
 | [s4_definitions](s4_definitions/) | Mrunal Shah | s1's tables, plus the `definitions` schema | Definitions: the approved meaning of each vague word the question uses, found by code (`definitions: true`) |
 | [s5_ready_tables](s5_ready_tables/) | Mrunal Shah | its own: views of s1's tables, plus ready tables | Ready tables: each complaint's severity and time-word columns, company severity rankings and serious issues, built by dbt; the definitions' SQL points to them |
-| s6_question_plan | | planned | Complete parts, run in order, scope per part; code builds the answer |
+| [s6_question_plan](s6_question_plan/) | Mrunal Shah | s5's tables | The question plan: the LLM splits the question into parts and fills in a form for each; code writes each part's SQL on s5's tables and builds the answer (pipeline: `plan: true`) |
 | s7_name_matching | | planned | Company, product and issue names matched with aliases and fuzzy matching: the RAG step |
 | s8_result_checks | | planned | Code checks each result: no rows, ties, odd sizes |
 | s9_worked_examples | | planned | A few fixed examples in the prompt |
@@ -56,6 +56,7 @@ flowchart LR
 | Switch | What it does | Default |
 |---|---|---|
 | `repair: N` (0–3) | When the SQL can't be used (no SQL, doesn't parse, unknown table or column, DuckDB error, timeout), the LLM sees the error as the next turn of the same chat and writes the SQL again, up to N times. SQL that runs but returns the wrong result is never retried. | 0 |
+| `plan: true` | One LLM call splits the question into standalone parts (JSON output), each in or out of scope. The architecture's `plan_parts()` makes the plan and `part_sql()` writes a part's SQL; a part it can't write goes the plain path, with repair. Each part's result is part of the answer, and the benchmark matches each one. | false |
 
 If your idea needs a new step, or any other change to shared code, it is a change for **every** architecture. Write the step in `query/`, off by default, and add its switch to `architecture.Pipeline`. Propose it in its own pull request, and rerun every architecture afterwards: the shared-code fingerprint changes, and the report warns about comparing runs across it.
 

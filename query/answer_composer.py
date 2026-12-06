@@ -33,6 +33,8 @@ class Trace:
     llm_seconds: float = 0.0
     sql_seconds: float = 0.0  # checking plus running the SQL (summed over tries)
     attempts: list[dict] = field(default_factory=list)  # failed tries before the last: reply, sql, error_type, error
+    plan: dict | None = None  # with the plan step: the plan the model wrote, as code read it
+    parts: list[dict] = field(default_factory=list)  # with the plan step: how each part was answered
 
 
 @dataclass
@@ -48,6 +50,7 @@ class Answer:
     architecture: str = ""                                 # which architecture answered
     truncated: bool = False                                # more rows than max_rows came back
     trace: Trace | None = None
+    parts: list["Answer"] = field(default_factory=list)    # with the plan step: one answer per part, in order
 
 
 def compose(question: str, sql: str, columns: list[str], rows: list[tuple], db: Database,

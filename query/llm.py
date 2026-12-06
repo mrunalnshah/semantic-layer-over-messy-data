@@ -145,10 +145,20 @@ def repair(previous: Reply, error: str) -> Reply:
     return _sql_call(messages, previous.model)
 
 
-def _sql_call(messages: tuple[dict, ...], model: str) -> Reply:
+def structured(prompt: str, schema: dict, model: str | None = None) -> Reply:
+    """One call whose reply must be JSON that fits `schema` (Ollama's structured output),
+    such as the question plan of the plan step. Same OPTIONS as every call; the reply's
+    text is the JSON."""
+    return _sql_call(({"role": "user", "content": prompt},), model or MODEL, schema)
+
+
+def _sql_call(messages: tuple[dict, ...], model: str, schema: dict | None = None) -> Reply:
     """Sends `messages` (the last one is the prompt) and times the reply."""
     started = time.perf_counter()
-    response = ollama.chat(model=model, messages=list(messages), options=OPTIONS)
+    if schema is None:
+        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS)
+    else:
+        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS, format=schema)
     return Reply(
         text=response["message"]["content"],
         prompt=messages[-1]["content"],

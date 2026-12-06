@@ -1,0 +1,16 @@
+# s6: s5 plus the question plan: the model plans, code writes the SQL.
+title: Question plan
+author: Mrunal Shah
+summary: >
+  s5, plus a plan. One LLM call splits the question into standalone parts and fills in a
+  small form for each: what kind of answer it wants (a count, a share, a breakdown, the
+  worst or safest companies, the most serious issues), and its product, company, state
+  and measure. Code adds the defined words and writes each part's SQL on s5's ready
+  tables. A part code can't write goes s5's way: the model writes its SQL. A part the data
+  can't answer gets a one-line reason, and vague words with no approved meaning are
+  labeled as guesses. The difference from s5 is who writes the SQL.
+tables: s5_ready_tables
+builds_on: s5_ready_tables
+pipeline:
+  repair: 1
+  plan: true

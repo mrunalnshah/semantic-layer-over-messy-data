@@ -62,6 +62,17 @@ def ask(
         answer.architecture = arch.name
         return answer
 
+    if arch.pipeline.plan:
+        from query import plan  # plan imports this module
+        answer = plan.answer(question, arch, db, model=model, max_rows=max_rows, timeout_s=timeout_s)
+        answer.architecture = arch.name
+        return answer
+    return answer_by_sql(question, arch, db, model=model, max_rows=max_rows, timeout_s=timeout_s)
+
+
+def answer_by_sql(question: str, arch: Architecture, db, *, model: str | None = None,
+                  max_rows: int | None = ANSWER_MAX_ROWS, timeout_s: float | None = None) -> Answer:
+    """The plain path: the architecture's context, the LLM's SQL, and repair if it is on."""
     context = arch.build_context(question, db)  # raises if the database isn't built
     reply = llm.generate(question, context, template=arch.prompt_template, model=model)
     trace = Trace(model=reply.model, prompt=reply.prompt)

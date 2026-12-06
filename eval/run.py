@@ -179,6 +179,7 @@ def _run_architecture(arch, dataset, cases, answers, args, common, path: Path) -
             "sql_seconds": round(trace.sql_seconds, 3),
             "total_seconds": round(total_s, 3),
             "attempts": trace.attempts,
+            **({"plan": trace.plan, "plan_parts": [_stored(p, record) for p in trace.parts]} if trace.plan else {}),
         })
         repaired = f" after {len(trace.attempts)} repair(s)" if trace.attempts else ""
         of_parts = f" {sum(p['passed'] for p in parts)}/{len(parts)} parts" if case.multi_part else ""
@@ -206,13 +207,14 @@ def verdict(case, expected: list, answer) -> tuple[bool, str | None, str | None,
     is matched against the answer's result (score.compare_parts). The question passes when
     every part is answered, fails as missing_parts when only some are, else as wrong_result.
     """
+    results = [a for a in (answer.parts or [answer]) if not a.error_type and a.route != "out_of_scope"]
+    complete = [(a.columns, a.rows) for a in results if not a.truncated]  # a cut result can't match
     if answer.error_type:
         matches = [score.Match(False, answer.error_type) for _ in expected]
-    elif answer.truncated:  # more rows than any part's frozen answer has
+    elif not complete:  # more rows than any part's frozen answer has
         matches = [score.Match(False, f"row count: expected {len(e.rows)}, got more") for e in expected]
-    else:
-        matches = score.compare_parts([(e.columns, e.rows, p.ordered) for p, e in zip(case.parts, expected)],
-                                      [(answer.columns, answer.rows)])
+    else:  # with the plan step, each part's result is one more to match against
+        matches = score.compare_parts([(e.columns, e.rows, p.ordered) for p, e in zip(case.parts, expected)], complete)
     parts = [{"key": p.key, "ask": p.ask, "passed": m.passed, "detail": m.detail, "expected_row_count": len(e.rows)}
              for p, e, m in zip(case.parts, expected, matches)]
     if answer.error_type:
@@ -279,6 +281,17 @@ def _tally(results: list[dict], groups_of) -> dict[str, dict]:
     for entry in tally.values():
         entry["accuracy"] = entry["passed"] / entry["total"]
     return dict(sorted(tally.items()))
+
+
+def _stored(part: dict, record: dict) -> dict:
+    """A planned part as the run file keeps it: a prompt becomes its context's sha, with
+    the context stored once in record["contexts"]."""
+    part = dict(part)
+    if "prompt" in part:
+        context = _context_of(part.pop("prompt"), part["ask"], record["prompt_template"])
+        part["context_sha"] = hashlib.sha256(context.encode()).hexdigest()[:12]
+        record["contexts"].setdefault(part["context_sha"], context)
+    return part
 
 
 def _context_of(prompt: str, question: str, template: str) -> str:

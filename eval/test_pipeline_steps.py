@@ -61,8 +61,9 @@ def test_pipeline_section_is_read_strictly():
     assert parse_pipeline(None) == Pipeline()
     assert parse_pipeline({}) == Pipeline()
     assert parse_pipeline({"repair": 2}) == Pipeline(repair=2)
+    assert parse_pipeline({"repair": 1, "plan": True}) == Pipeline(repair=1, plan=True)
     for bad in ({"repair": architecture.MAX_REPAIRS + 1}, {"repair": -1}, {"repair": True}, {"repair": "1"},
-                {"retry": 1}, "repair", [1]):
+                {"retry": 1}, "repair", [1], {"plan": 1}, {"plan": "yes"}):
         with pytest.raises(ArchitectureError):
             parse_pipeline(bad)
 

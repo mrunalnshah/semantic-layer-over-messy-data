@@ -64,9 +64,13 @@ class Pipeline:
     # times. A result that runs but is wrong is never retried: only the gold answer could
     # tell, and the system doesn't have it.
     repair: int = 0
+    # Plan the question first (query/plan.py): one LLM call splits it into standalone parts,
+    # and the architecture's context.py writes each part's SQL in code where it can
+    # (plan_parts and part_sql). A part code can't write goes the plain path, with repair.
+    plan: bool = False
 
-    def switched_on(self) -> dict[str, int]:
-        """The switches that differ from the plain path, e.g. {"repair": 1}."""
+    def switched_on(self) -> dict[str, int | bool]:
+        """The switches that differ from the plain path, e.g. {"repair": 1, "plan": True}."""
         return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)
                 if getattr(self, f.name) != f.default}
 
@@ -219,7 +223,10 @@ def parse_pipeline(value, source: Path | str = "architecture.yaml") -> Pipeline:
     repair = value.get("repair", 0)
     if isinstance(repair, bool) or not isinstance(repair, int) or not 0 <= repair <= MAX_REPAIRS:
         raise ArchitectureError(f"{source}: pipeline repair must be a whole number from 0 to {MAX_REPAIRS}, not {repair!r}")
-    return Pipeline(repair=repair)
+    plan = value.get("plan", False)
+    if not isinstance(plan, bool):
+        raise ArchitectureError(f"{source}: pipeline plan must be true or false, not {plan!r}")
+    return Pipeline(repair=repair, plan=plan)
 
 
 def _folder_digest(folder: Path) -> str:

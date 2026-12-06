@@ -34,7 +34,7 @@ Both follow the original question through every step:
 | 0 | s0–s3 on the new benchmark | Nothing new. After s2's "random sample" sentence is fixed, this is their one run on the 150 questions | s0, s1, s2, s3 | about 75 min |
 | 1 | s4 definitions | the approved meanings of vague words, looked up by code | s4 | about 30 min (took 58) |
 | 2 | s5 ready tables | dbt tables for the hard words, so the SQL stays short | s5 | about 30 min (took 55) |
-| 3 | s6 question plan | the question split into parts; code builds the answer | s6 | about 40 min |
+| 3 | s6 question plan | the question split into parts; code builds the answer | s6 | about 40 min (took 55) |
 | 4 | s7 name matching | nicknames and fuzzy matching for company and product names (the RAG step) | s7 | about 40 min |
 | 5 | s8 result checks | empty results, ties and odd sizes caught: retry once, then a caveat | s8 | about 45 min |
 | 6 | s9 worked examples | a few fixed examples in the prompt | s9 | about 50 min |

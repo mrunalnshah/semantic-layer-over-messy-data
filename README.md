@@ -30,9 +30,9 @@ flowchart TB
 | [s1_clean_tables](architecture/s1_clean_tables/) | A clean star schema, built by dbt: names, types, keys | Mark Wagh | built |
 | [s2_semantic_layer](architecture/s2_semantic_layer/) | The semantic layer: descriptions, allowed values, 15 metrics, a glossary | Mark Wagh | built |
 | [s3_sql_repair](architecture/s3_sql_repair/) | SQL that can't run goes back to the LLM once, with the error | Mrunal Shah | built |
-| s4_definitions | Approved meanings and defaults ("serious", "safe", "last 3 years"). An unknown word gets a labeled guess and goes to a review list | | planned |
-| s5_ready_tables | Ready-made tables for the hard words, so the LLM writes short SQL | | planned |
-| s6_question_plan | Split a question into complete parts, run them in order, decide scope per part; code builds the answer | | planned |
+| [s4_definitions](architecture/s4_definitions/) | Approved meanings and defaults ("serious", "safe", "last 3 years"), looked up by code | Mrunal Shah | built |
+| [s5_ready_tables](architecture/s5_ready_tables/) | Ready-made tables for the hard words, so the LLM writes short SQL | Mrunal Shah | built |
+| [s6_question_plan](architecture/s6_question_plan/) | The LLM plans the parts; code writes each part's SQL on s5's tables and builds the answer | Mrunal Shah | built |
 | s7_name_matching | Company, product and issue names matched with aliases and fuzzy matching: the RAG step | | planned |
 | s8_result_checks | Code checks each result: no rows, ties, odd sizes | | planned |
 | s9_worked_examples | A few fixed examples in the prompt | | planned |
@@ -56,7 +56,7 @@ The **benchmark** ([eval/](eval/README.md)) asks every step the same questions, 
 
 The vague words have one written-down meaning each, in [definitions/](definitions/README.md).
 
-**Status:** steps s0 to s5 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40%, 40% and 39% ([results/REPORT.md](results/REPORT.md)).
+**Status:** steps s0 to s6 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40%, 40%, 39% and 37% ([results/REPORT.md](results/REPORT.md)).
 - The 50 real-user questions and their definitions are drafts, awaiting review ([eval/REVIEW.md](eval/REVIEW.md)).
 - Next: re-test s0 to s3 on all 150, then build s4 (definitions).
 

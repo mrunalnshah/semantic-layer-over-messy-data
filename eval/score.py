@@ -43,6 +43,7 @@ ERROR_TYPES = {
     "unknown_column": "names a column its tables don't have",
     "execution_error": "DuckDB rejected the query (types, functions, syntax)",
     "timeout": "the query ran past the time limit",
+    "out_of_scope": "the plan said no part can be answered from the data",
     "wrong_result": "ran, but the result differs from the frozen answer",
     "missing_parts": "a question with several parts: the result answered some of them, not all",
 }
