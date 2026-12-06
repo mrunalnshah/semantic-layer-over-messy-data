@@ -37,7 +37,7 @@ Both follow the original question through every step:
 | 3 | s6 question plan | the question split into parts; code builds the answer | s6 | about 40 min (took 55) |
 | 4 | s7 name matching | nicknames and fuzzy matching for company and product names (the RAG step) | s7 | about 40 min (took 44) |
 | 5 | s8 result checks | empty results, ties and odd sizes caught: retry once, then a caveat | s8 | about 45 min (took 55) |
-| 6 | s9 worked examples | a few fixed examples in the prompt | s9 | about 50 min |
+| 6 | s9 worked examples | a few fixed examples in the prompt | s9 | about 50 min (took 57) |
 
 The run times start from the 2026-12-05 runs, where s0 to s3 took 5 to 11 seconds a question, and grow with each step's prompt. From s6 on, each question also costs an LLM call for the plan.
 

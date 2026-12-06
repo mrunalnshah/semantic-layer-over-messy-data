@@ -13,7 +13,7 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s6_question_plan](s6_question_plan/) | Mrunal Shah | s5's tables | The question plan: the LLM splits the question into parts and fills in a form for each; code writes each part's SQL on s5's tables and builds the answer (pipeline: `plan: true`) |
 | [s7_name_matching](s7_name_matching/) | Mrunal Shah | s5's tables | Name matching, the RAG step: company names the plan gives matched by short names, legal endings, first words and typos; issue words by the words they share; each match named in the answer |
 | [s8_result_checks](s8_result_checks/) | Mrunal Shah | s5's tables | Result checks: no rows, the wrong number of rows, a tie at the cut-off, a condition code's SQL left out; the model retries once, then a caveat (pipeline: `checks: true`) |
-| s9_worked_examples | | planned | A few fixed examples in the prompt |
+| [s9_worked_examples](s9_worked_examples/) | Mrunal Shah | s5's tables | Worked examples: 8 made-up questions with their plans in the plan prompt, covering every field of the form; never benchmark questions |
 
 Results: [results/REPORT.md](../results/REPORT.md).
 

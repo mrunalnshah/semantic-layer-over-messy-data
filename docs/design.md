@@ -21,7 +21,7 @@ flowchart TB
     PLAN -->|"each part, in order"| LOOK
     subgraph PART ["For each part"]
         LOOK["Look up judgment words · s4<br/>code reads the approved definitions"] --> MATCH["Match names · s7 · RAG<br/>aliases and fuzzy matching;<br/>issue wording by embeddings, later"]
-        MATCH --> CTX["Build the context<br/>clean tables s1 · semantic layer s2 · meanings s4<br/>ready tables s5 · matched names s7 · examples s9"]
+        MATCH --> CTX["Build the context<br/>clean tables s1 · semantic layer s2 · meanings s4<br/>ready tables s5 · matched names s7"]
         CTX --> LLM["Write SQL · s0<br/>Llama 3.2 3B on Ollama"]
         LLM --> RUN["Check and run · s0<br/>SQLGlot checks it, DuckDB runs it"]
         RUN -->|"can't run"| FIX["Repair once · s3<br/>the error goes back to the LLM"]
@@ -60,15 +60,9 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
-    subgraph PLANNED ["Planned, in this order"]
-        direction LR
-        S9["s9<br/>worked examples"]
-    end
-    BUILT --> PLANNED
-    class S0,S1,S2,S3,S4,S5,S6,S7,S8 built
-    class S9 planned
+    class S0,S1,S2,S3,S4,S5,S6,S7,S8,S9 built
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -86,9 +80,9 @@ flowchart TB
 | [s6](#s6-question-plan) | The LLM plans the parts; code writes their SQL and builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | built · 37% |
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | aliases.csv, name rules in Python; embeddings later | names matched; company and nickname questions | built · 39% |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | built · 49% |
-| [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
+| [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | built · 55% |
 
-Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`, s8 from run `20261206T185727Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`, s8 from run `20261206T185727Z`, s9 from run `20261206T200940Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -294,16 +288,16 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    EX[("worked examples<br/>a few fixed questions with their SQL,<br/>never benchmark questions")]:::added -.-> CTX
-    Q(["question"]) --> PLAN["plan · s6"] --> LOOK["look up words · s4<br/>match names · s7"] --> CTX["context<br/>+ the examples"]
-    CTX --> LLM["LLM writes SQL"] --> RUN["check and run · s3<br/>check the result · s8"] --> BUILD["build the answer · s6"] --> A(["answer"])
+    EX[("8 worked examples<br/>made-up questions with their plans,<br/>never benchmark questions")]:::added -.-> PLAN
+    Q(["question"]) --> PLAN["plan · s6"] --> LOOK["look up words · s4<br/>match names · s7"] --> CTX["code or the model<br/>writes SQL · s6"]
+    CTX --> RUN["check and run · s3<br/>check the result · s8"] --> BUILD["build the answer · s6"] --> A(["answer"])
     classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
 ```
 
-- **Adds:** a few fixed examples in the prompt: questions with the SQL that answers them on this step's tables.
+- **Adds:** 8 fixed examples in the plan prompt: made-up questions with the plan for each, covering every field of the form (decided 2026-12-06: the plan prompt, not the SQL prompt).
 - **Why:** small models copy examples well. The examples are never benchmark questions, or the benchmark would measure memory.
 - **Tools:** the prompt (`prompt.txt` or the context).
-- **Status:** planned. It costs prompt size, so the report weighs its gain against tokens and seconds.
+- **Status:** built by Mrunal ([s9_worked_examples](../architecture/s9_worked_examples/)); 55%, 6.7 points above s8: 19 won and 9 lost, within noise (8.7%). Real users rose from 40% to 54%, and q137 is answered right for the first time. The plans fill in the form more cleanly; one example's guessed word ("slow answers" → late) spread to "still in progress" and cost 3 questions. It costs about 1,500 more tokens per question (3,923, s8: 2,411).
 
 ## Where RAG is used
 
@@ -340,7 +334,7 @@ flowchart TB
 | Real issue wording (s7, later) | the words' embedding, compared with the 442 Issue and Sub-issue texts by cosine similarity | **yes** |
 | Meanings of judgment words (s4) | code looks up each term's phrases in definitions/terms.yaml | no: an exact lookup |
 | Tables, columns, metrics, glossary (s1, s2) | the whole semantic layer, the same in every prompt (about 2,500 tokens, inside the 8k window) | no: no schema retrieval for now |
-| Worked examples (s9) | a few fixed examples, the same for every question | no |
+| Worked examples (s9) | 8 fixed examples of plans, the same for every question | no |
 | Complaint text | not used: out of scope, and this export has no narratives | no |
 
 - **Which parts go through RAG** is still open ([context.md](../context.md#open-questions), question 10). Proposed: the plan lists each part's company, product and issue words, and only those are matched. A part with none skips matching. That needs no extra LLM call, and the benchmark can score it: a part whose gold SQL names nothing should match nothing.
@@ -414,6 +408,7 @@ On the 150 questions:
 | s6 against s5 | −2.0 pts | 22 | 25 | 77% | within noise |
 | s7 against s6 | +1.3 pts | 10 | 8 | 81% | within noise |
 | s8 against s7 | +10.0 pts | 15 | 0 | < 0.1% | beyond noise |
+| s9 against s8 | +6.7 pts | 19 | 9 | 8.7% | within noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
 

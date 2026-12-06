@@ -191,19 +191,24 @@ def schema(vocab: Vocabulary) -> dict:
             "required": ["parts", "guessed_words"]}
 
 
-def prompt(question: str, vocab: Vocabulary) -> str:
+def prompt(question: str, vocab: Vocabulary, examples: str = "") -> str:
+    """The plan prompt. `examples` (s9's worked plans) goes just before the question;
+    without it the prompt is s6's, word for word."""
     words = sorted({p for t in TERMS.values() for p in t.get("says", []) if not p.startswith("(")})
-    return PROMPT.format(
+    head, ask, _ = PROMPT.rpartition("\n\nQuestion: ")
+    text = head.format(
         kinds="; ".join(f'"{k}" = {v}' for k, v in KINDS.items()) + ".",
         products="; ".join(vocab.products),
         metrics="; ".join(f"{m.name} ({m.description.rstrip('.')})" for m in METRICS.values()),
-        words=", ".join(words), question=question)
+        words=", ".join(words))
+    return text + (f"\n\n{examples}" if examples else "") + ask + question
 
 
-def plan_parts(question: str, db: Database, model: str | None = None) -> tuple[Plan, llm.Reply]:
+def plan_parts(question: str, db: Database, model: str | None = None,
+               examples: str = "") -> tuple[Plan, llm.Reply]:
     """One LLM call plans the question; code reads the plan and checks its names."""
     vocab = vocabulary(str(db.path), tuple(db.schemas))
-    reply = llm.structured(prompt(question, vocab), schema(vocab), model)
+    reply = llm.structured(prompt(question, vocab, examples), schema(vocab), model)
     try:
         data = json.loads(reply.text)
     except json.JSONDecodeError:

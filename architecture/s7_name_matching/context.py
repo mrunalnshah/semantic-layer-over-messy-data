@@ -182,9 +182,9 @@ def matcher(db_path: str, schemas: tuple[str, ...]) -> Matcher:
     return Matcher(Database(Path(db_path), schemas))
 
 
-def plan_parts(question: str, db: Database, model: str | None = None):
+def plan_parts(question: str, db: Database, model: str | None = None, examples: str = ""):
     """s6's plan, with each company and issue it couldn't find matched to the data's names."""
-    plan, reply = s6.plan_parts(question, db, model)
+    plan, reply = s6.plan_parts(question, db, model, examples)
     try:
         raw_parts = json.loads(reply.text).get("parts") or []
     except (json.JSONDecodeError, AttributeError):

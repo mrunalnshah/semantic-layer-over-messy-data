@@ -35,7 +35,7 @@ flowchart TB
 | [s6_question_plan](architecture/s6_question_plan/) | The LLM plans the parts; code writes each part's SQL on s5's tables and builds the answer | Mrunal Shah | built |
 | [s7_name_matching](architecture/s7_name_matching/) | Company and issue names matched to the data's names: short names, typos, shared words (the RAG step) | Mrunal Shah | built |
 | [s8_result_checks](architecture/s8_result_checks/) | Code checks each result: no rows, the wrong size, ties, a condition left out; the model retries once | Mrunal Shah | built |
-| s9_worked_examples | A few fixed examples in the prompt | | planned |
+| [s9_worked_examples](architecture/s9_worked_examples/) | 8 worked examples in the plan prompt: made-up questions with their plans | Mrunal Shah | built |
 
 A diagram of every step with what it adds, how multi-part questions work, where RAG is used, the tools and the metrics: [docs/design.md](docs/design.md).
 
@@ -56,7 +56,7 @@ The **benchmark** ([eval/](eval/README.md)) asks every step the same questions, 
 
 The vague words have one written-down meaning each, in [definitions/](definitions/README.md).
 
-**Status:** steps s0 to s8 are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40%, 40%, 39%, 37%, 39% and 49% ([results/REPORT.md](results/REPORT.md)).
+**Status:** all ten steps, s0 to s9, are built, and so are the pipeline, the query path and the benchmark. On the 150 questions of benchmark v2 they score 16%, 23%, 34%, 40%, 40%, 39%, 37%, 39%, 49% and 55% ([results/REPORT.md](results/REPORT.md)).
 - The 50 real-user questions and their definitions are drafts, awaiting review ([eval/REVIEW.md](eval/REVIEW.md)).
 - Next: re-test s0 to s3 on all 150, then build s4 (definitions).
 
