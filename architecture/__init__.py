@@ -68,6 +68,11 @@ class Pipeline:
     # and the architecture's context.py writes each part's SQL in code where it can
     # (plan_parts and part_sql). A part code can't write goes the plain path, with repair.
     plan: bool = False
+    # With the plan on: check each part's result (the architecture's check_part), such as
+    # no rows or the wrong number of rows. A suspicious result is tried once more by the
+    # model, with the warning; if that still looks wrong, the first result is kept with a
+    # caveat. A tie at the cut-off only gets a caveat.
+    checks: bool = False
 
     def switched_on(self) -> dict[str, int | bool]:
         """The switches that differ from the plain path, e.g. {"repair": 1, "plan": True}."""
@@ -226,7 +231,12 @@ def parse_pipeline(value, source: Path | str = "architecture.yaml") -> Pipeline:
     plan = value.get("plan", False)
     if not isinstance(plan, bool):
         raise ArchitectureError(f"{source}: pipeline plan must be true or false, not {plan!r}")
-    return Pipeline(repair=repair, plan=plan)
+    checks = value.get("checks", False)
+    if not isinstance(checks, bool):
+        raise ArchitectureError(f"{source}: pipeline checks must be true or false, not {checks!r}")
+    if checks and not plan:
+        raise ArchitectureError(f"{source}: pipeline checks needs plan: true (it checks each part's result)")
+    return Pipeline(repair=repair, plan=plan, checks=checks)
 
 
 def _folder_digest(folder: Path) -> str:

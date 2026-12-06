@@ -60,15 +60,15 @@ The LLM does four jobs: it writes SQL for each part, repairs it, plans the parts
 flowchart TB
     subgraph BUILT ["Built and measured"]
         direction LR
-        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"]
+        S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"]
     end
     subgraph PLANNED ["Planned, in this order"]
         direction LR
-        S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
+        S9["s9<br/>worked examples"]
     end
     BUILT --> PLANNED
-    class S0,S1,S2,S3,S4,S5,S6,S7 built
-    class S8,S9 planned
+    class S0,S1,S2,S3,S4,S5,S6,S7,S8 built
+    class S9 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -85,10 +85,10 @@ flowchart TB
 | [s5](#s5-ready-tables) | Ready-made tables for the hard words | dbt-duckdb | accuracy on judgment questions; SQL length | built · 39% |
 | [s6](#s6-question-plan) | The LLM plans the parts; code writes their SQL and builds the answer | Ollama JSON output | accuracy on several-part questions; parts answered; the plan | built · 37% |
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | aliases.csv, name rules in Python; embeddings later | names matched; company and nickname questions | built · 39% |
-| [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | planned |
+| [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | built · 49% |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | planned |
 
-Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
+Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`, s8 from run `20261206T185727Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
 ## Step by step
 
@@ -288,7 +288,7 @@ flowchart TB
 - **Adds:** code checks each part's result before the answer is built. It looks for no rows (a misspelled name?), ties at the cut-off (two banks tied at 100% on time for a "top 1"), and odd sizes (a "top 3" with 1 row, a share over 100%).
 - **Why:** SQL that runs can still be wrong. Only the gold answer can tell for sure, but these signs are common and need no gold.
 - **Tools:** Python.
-- **Status:** planned. A suspicious result goes back to the LLM once with the warning, like repair. If it still looks wrong, the answer carries a caveat (decided 2026-12-05).
+- **Status:** built by Mrunal ([s8_result_checks](../architecture/s8_result_checks/)); 49%, 10 points above s7: 15 won and none lost, beyond noise. Messy data rose from 39% to 53%. The checks fired on 35 questions, 34 of which s7 had wrong; the model's retry, told which words code's SQL ignored, fixed 15. Decided 2026-12-06: four checks (no rows, the wrong size, a tie at the cut-off, a condition code's SQL left out); a suspicious part goes to the model once more with the warning, the retry is kept if it passes, else the first result stays with a caveat; a tie only gets a caveat. A shared switch, `pipeline: checks: true`.
 
 ### s9: Worked examples
 
@@ -413,6 +413,7 @@ On the 150 questions:
 | s5 against s4 | −0.7 pts | 8 | 9 | 100% | within noise |
 | s6 against s5 | −2.0 pts | 22 | 25 | 77% | within noise |
 | s7 against s6 | +1.3 pts | 10 | 8 | 81% | within noise |
+| s8 against s7 | +10.0 pts | 15 | 0 | < 0.1% | beyond noise |
 
 By comparison, +2 points from 5 won and 2 lost has a 45% chance of luck.
 

@@ -1,0 +1,17 @@
+# s8: s7 plus result checks: suspicious results get one more try, then a caveat.
+title: Result checks
+author: Mrunal Shah
+summary: >
+  s7, plus a check of each part's result before the answer is built: no rows, the wrong
+  number of rows for what the question asks ("the top 5", "which company", "each year"),
+  a share outside 0-100%, a tie at the cut-off, and code's SQL counting every complaint
+  when the question names a condition. A suspicious part goes to the model once more,
+  with the warning; if that still looks wrong, the first result stays, with a caveat. A
+  tie only gets a caveat. The difference from s7 is the value of checking results
+  without the gold answer.
+tables: s5_ready_tables
+builds_on: s7_name_matching
+pipeline:
+  repair: 1
+  plan: true
+  checks: true

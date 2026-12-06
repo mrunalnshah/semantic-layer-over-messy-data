@@ -36,7 +36,7 @@ Both follow the original question through every step:
 | 2 | s5 ready tables | dbt tables for the hard words, so the SQL stays short | s5 | about 30 min (took 55) |
 | 3 | s6 question plan | the question split into parts; code builds the answer | s6 | about 40 min (took 55) |
 | 4 | s7 name matching | nicknames and fuzzy matching for company and product names (the RAG step) | s7 | about 40 min (took 44) |
-| 5 | s8 result checks | empty results, ties and odd sizes caught: retry once, then a caveat | s8 | about 45 min |
+| 5 | s8 result checks | empty results, ties and odd sizes caught: retry once, then a caveat | s8 | about 45 min (took 55) |
 | 6 | s9 worked examples | a few fixed examples in the prompt | s9 | about 50 min |
 
 The run times start from the 2026-12-05 runs, where s0 to s3 took 5 to 11 seconds a question, and grow with each step's prompt. From s6 on, each question also costs an LLM call for the plan.
@@ -89,7 +89,16 @@ If a step runs late, the next one starts anyway: every step gets built, and each
 
 The style: simple words, little text, one idea per slide, and charts rather than tables.
 
-The deck, up to 10 slides:
+**Mrunal's requests for the deck (2026-12-06):**
+- **Visually beautiful, in the spirit of Kurzgesagt's "In a Nutshell" style:** flat, bright illustrations on a dark background, bold rounded shapes, few words. The style is the inspiration; no Kurzgesagt characters, logos or artwork.
+- **The architecture built step by step, with accuracy rising beside it:** one view where each step adds its piece to the diagram, and a chart on the side shows the score so far.
+- **One page for the fixes:** every fix made while building the architecture (for example, the reply-length cap, the name grounding, the typo rule instead of Jaro-Winkler), to show the work. Shown scattered across the page, or another layout. Claude shows Mrunal the layout options before building it.
+- **One page for the small and the bigger model, side by side**, on the final architecture.
+- No dense text. The other pages are Claude's choice.
+
+**A bigger model, once s9 is done:** the final architecture also runs on the 150 questions with a bigger model, to show whether the limit is the model or the design. Which model, and its download, need Mrunal's OK first.
+
+The deck, up to 10 slides (to be redrawn around the requests above):
 1. The question: q137, and why it is hard to answer.
 2. The data: 19 million messy complaints, with renamed categories, text columns and vague words.
 3. The approach: one component per step, each measured on 150 questions.

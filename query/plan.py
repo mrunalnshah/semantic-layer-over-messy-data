@@ -9,6 +9,9 @@ builds the answer.
                   else, or it fails   -> the plain path for the part's own question
                                          (context, LLM SQL, repair if on)
                   a part that needs an earlier part's answer gets it through part_sql()
+             -> with checks on: each part's result is checked (the architecture's
+                check_part). A suspicious one goes to the model once more, with the
+                warning; still suspicious, the first result stays, with a caveat
              -> code builds the answer: one result per part, the reasons, the
                 architecture's notes (such as a name it matched), and the vague words
                 the plan had to guess, labeled as guesses
@@ -17,6 +20,7 @@ This module owns the order of work and the answer; the architecture's context.py
 what is planned and how a part's SQL is written:
     plan_parts(question, db, model) -> (Plan, llm.Reply)
     part_sql(part, earlier) -> str | None    (earlier: the answers of the parts before it)
+    check_part(part, answer, source, db) -> list[Warning]   (only with checks on)
 """
 
 import json
@@ -38,6 +42,13 @@ class Part:
 
 
 @dataclass
+class Warning:
+    """Why a part's result looks wrong. A tie only gets a caveat; anything else is retried."""
+    kind: str   # "no_rows", "size", "tie", "condition_left_out"
+    text: str   # for the model's retry and the answer's caveat
+
+
+@dataclass
 class Plan:
     parts: list[Part]
     guesses: list[dict] = field(default_factory=list)  # vague words with no approved meaning: {"word", "guess"}
@@ -46,8 +57,6 @@ class Plan:
 
 def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, timeout_s: float | None) -> Answer:
     """Answers `question` part by part, as its plan says."""
-    from query.ask import answer_by_sql  # ask imports this module
-
     plan, reply = arch.module.plan_parts(question, db, model)
     trace = Trace(model=reply.model, prompt=reply.prompt, reply=reply.text, prompt_tokens=reply.prompt_tokens,
                   reply_tokens=reply.reply_tokens, llm_seconds=reply.seconds,
@@ -60,26 +69,67 @@ def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, 
             trace.parts.append({"ask": part.ask, "source": "out_of_scope", "reason": part.out_of_scope})
             continue
         sql = arch.module.part_sql(part, answers)
+        part_answer, entry = None, None
         if sql:
             part_answer, failure = _run_code_sql(part.ask, sql, db, arch, max_rows, timeout_s, trace)
             if part_answer is not None:
-                answers.append(part_answer)
-                trace.parts.append({"ask": part.ask, "source": "code", "sql": sql})
-                continue
+                entry = {"ask": part.ask, "source": "code", "sql": sql}
         else:
             failure = None
-        part_answer = answer_by_sql(part.ask, arch, db, model=model, max_rows=max_rows, timeout_s=timeout_s)
-        sub = part_answer.trace
-        trace.prompt_tokens += sub.prompt_tokens
-        trace.reply_tokens += sub.reply_tokens
-        trace.llm_seconds += sub.llm_seconds
-        trace.sql_seconds += sub.sql_seconds
-        trace.attempts += sub.attempts
-        trace.parts.append({"ask": part.ask, "source": "llm", "sql": part_answer.sql, "prompt": sub.prompt,
-                            "reply": sub.reply, "error_type": part_answer.error_type,
-                            **({"code_sql": sql, "code_error": failure} if failure else {})})
+        if part_answer is None:
+            part_answer = _by_model(part.ask, arch, db, model, max_rows, timeout_s, trace)
+            sub = part_answer.trace
+            entry = {"ask": part.ask, "source": "llm", "sql": part_answer.sql, "prompt": sub.prompt,
+                     "reply": sub.reply, "error_type": part_answer.error_type,
+                     **({"code_sql": sql, "code_error": failure} if failure else {})}
+        if arch.pipeline.checks:
+            part_answer = _check(part, part_answer, entry, answers, arch, db, model, max_rows, timeout_s, trace)
+        trace.parts.append(entry)
         answers.append(part_answer)
     return _combine(question, plan, answers, trace)
+
+
+def _by_model(ask: str, arch, db, model, max_rows, timeout_s, trace: Trace, note: str = "") -> Answer:
+    """The plain path for one part, its cost added to the whole answer's."""
+    from query.ask import answer_by_sql  # ask imports this module
+
+    part_answer = answer_by_sql(ask, arch, db, model=model, max_rows=max_rows, timeout_s=timeout_s, note=note)
+    sub = part_answer.trace
+    trace.prompt_tokens += sub.prompt_tokens
+    trace.reply_tokens += sub.reply_tokens
+    trace.llm_seconds += sub.llm_seconds
+    trace.sql_seconds += sub.sql_seconds
+    trace.attempts += sub.attempts
+    return part_answer
+
+
+RETRY_NOTE = ("-- A first answer to this question looked wrong: {warnings} "
+              "Write SQL that answers the whole question, with every condition it states.")
+
+
+def _check(part, first: Answer, entry: dict, earlier: list, arch, db, model, max_rows, timeout_s, trace: Trace) -> Answer:
+    """Checks a part's result: a suspicious one is tried once more by the model, with the
+    warning. The retry is kept if it passes; else the first result stays, with a caveat."""
+    if first.error_type:
+        return first
+    warnings = arch.module.check_part(part, first, entry["source"], db)
+    entry["checks"] = [w.text for w in warnings]
+    to_retry = [w for w in warnings if w.kind != "tie"]
+    if to_retry:
+        note = RETRY_NOTE.format(warnings=" ".join(w.text for w in to_retry))
+        retry = _by_model(part.ask, arch, db, model, max_rows, timeout_s, trace, note=note)
+        still = [] if retry.error_type else [w for w in arch.module.check_part(part, retry, "llm", db) if w.kind != "tie"]
+        entry["retry"] = {"sql": retry.sql, "prompt": retry.trace.prompt, "reply": retry.trace.reply,
+                          "error_type": retry.error_type, "checks": [w.text for w in still]}
+        if not retry.error_type and not still:
+            entry["kept"] = "retry"
+            return retry
+        entry["kept"] = "first"
+    caveats = [f"Check: {w.text}" for w in warnings]
+    if caveats:
+        first.text = " ".join([first.text, *caveats])
+        first.assumptions = [*first.assumptions, *caveats]
+    return first
 
 
 def _run_code_sql(ask: str, sql: str, db, arch, max_rows, timeout_s, trace: Trace):

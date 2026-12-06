@@ -21,6 +21,7 @@ tables: raw
 # pipeline:
 #   repair: 1   # retries after unusable SQL, 0-3
 #   plan: true  # plan the parts first; context.py adds plan_parts() and part_sql()
+#   checks: true  # with the plan: check each part's result; context.py adds check_part()
 
 # Optional. Lets your SQL also read the decided definitions (DuckDB schema definitions,
 # e.g. the severity table). Off by default.

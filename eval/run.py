@@ -291,6 +291,9 @@ def _stored(part: dict, record: dict) -> dict:
         context = _context_of(part.pop("prompt"), part["ask"], record["prompt_template"])
         part["context_sha"] = hashlib.sha256(context.encode()).hexdigest()[:12]
         record["contexts"].setdefault(part["context_sha"], context)
+    if isinstance(part.get("retry"), dict) and "prompt" in part["retry"]:  # the checks' retry (s8)
+        part["retry"] = _stored({**part["retry"], "ask": part["ask"]}, record)
+        del part["retry"]["ask"]
     return part
 
 
