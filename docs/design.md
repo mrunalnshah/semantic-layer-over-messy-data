@@ -62,7 +62,13 @@ flowchart TB
         direction LR
         S0["s0<br/>raw schema"] --> S1["s1<br/>clean tables"] --> S2["s2<br/>semantic layer"] --> S3["s3<br/>SQL repair"] --> S4["s4<br/>definitions"] --> S5["s5<br/>ready tables"] --> S6["s6<br/>question plan"] --> S7["s7<br/>name matching · RAG"] --> S8["s8<br/>result checks"] --> S9["s9<br/>worked examples"]
     end
+    subgraph PLANNED ["Built, not yet measured"]
+        direction LR
+        S10["s10<br/>answer check"] --> S11["s11<br/>complaint RAG · Qdrant"] --> S12["s12<br/>SQL or RAG router"]
+    end
+    S9 --> S10
     class S0,S1,S2,S3,S4,S5,S6,S7,S8,S9 built
+    class S10,S11,S12 planned
     style BUILT fill:none,stroke:#94a3b8
     style PLANNED fill:none,stroke:#94a3b8
     classDef built fill:#dcfce7,stroke:#15803d,color:#111
@@ -81,6 +87,9 @@ flowchart TB
 | [s7](#s7-name-matching-the-rag-step) | Company, product and issue names matched to the real ones (RAG) | aliases.csv, name rules in Python; embeddings later | names matched; company and nickname questions | built · 39% |
 | [s8](#s8-result-checks) | Code checks each result: no rows, ties, odd sizes | Python | wrong answers caught; false alarms | built · 49% |
 | [s9](#s9-worked-examples) | A few fixed examples in the prompt | the prompt | accuracy; prompt size | built · 55% |
+| [s10](#s10-answer-check) | The model checks each part's SQL and result against the question once | Ollama JSON output | accuracy against s9; verdicts, retries kept | built, not run |
+| [s11](#s11-rag-over-complaint-profiles) | RAG: every complaint in SQL-written profiles in Qdrant; every part answered from them | Qdrant, nomic-embed-text on Ollama | accuracy against s10; profiles retrieved; numbers dropped | built, not run |
+| [s12](#s12-router-between-sql-and-rag) | A router sends each part to SQL, to RAG, or out of scope | Ollama JSON output | accuracy against s11 and s10; the routes | built, not run |
 
 Scores are on all 150 questions (full data, llama3.2): s0 to s3 from run `20261206T002331Z`, s4 from run `20261206T035801Z`, s5 from run `20261206T135814Z`, s6 from run `20261206T153424Z`, s7 from run `20261206T165647Z`, s8 from run `20261206T185727Z`, s9 from run `20261206T200940Z`. Each step runs once, when it is built ([plan.md](plan.md)). The order may change as results come in. A step that lowers accuracy stays in the report but isn't built on.
 
@@ -299,9 +308,40 @@ flowchart LR
 - **Tools:** the prompt (`prompt.txt` or the context).
 - **Status:** built by Mrunal ([s9_worked_examples](../architecture/s9_worked_examples/)); 55%, 6.7 points above s8: 19 won and 9 lost, within noise (8.7%). Real users rose from 40% to 54%, and q137 is answered right for the first time. The plans fill in the form more cleanly; one example's guessed word ("slow answers" → late) spread to "still in progress" and cost 3 questions. It costs about 1,500 more tokens per question (3,923, s8: 2,411).
 
+### s10: Answer check
+
+- **Adds:** once a part's result is final (after s8's checks), one structured call asks the model whether the SQL and its first rows answer the whole question. A "no" with a stated problem sends the part back once with that reason; the retry is kept only if it runs and passes s8's checks, else the first result stays with a caveat. A shared switch, `pipeline: verify: true`.
+- **Why:** s8's checks are rules; they can't tell a result that looks fine but answers another question.
+- **Risk seen on the sample:** the 3B model judged code's right SQL for "How many complaints did Experian get in 2025?" wrong, and its retry, which added made-up filters, was kept.
+- **Status:** built by Mark ([s10_answer_check](../architecture/s10_answer_check/)); not yet run on the 150 questions.
+
+### s11: RAG over complaint profiles
+
+```mermaid
+flowchart LR
+    DB[("s5's ready tables")]:::store -->|"SQL, at build time"| PROF["complaint profiles<br/>per company, company and product,<br/>product, issue, state, overview"]:::added
+    PROF -->|"nomic-embed-text"| IDX[("Qdrant<br/>~20k profiles")]:::added
+    Q(["question"]) --> PLAN["plan · s6, s9<br/>match names · s7"] --> RET["exact profiles for the names,<br/>then the nearest by meaning"]:::added
+    IDX -.-> RET
+    RET --> LLM["model answers from them<br/>code checks every number"]:::added --> A(["answer"])
+    classDef added fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#111
+    classDef store fill:#dbeafe,stroke:#1d4ed8,color:#111
+```
+
+- **Adds:** a Qdrant index over every complaint, and with `pipeline: rag: always` every part answered from it. The export has no complaint text, so one vector per complaint would be 19 million near-identical vectors that can't count; the index holds **profiles** instead, documents SQL wrote over every complaint of a company, a company and product (10 or more complaints), a product, an issue or a state, with counts, per year, top issues, responses, timeliness and serious complaints.
+- **Retrieval is hybrid:** the exact profiles for the names the plan matched (s7) first, by payload, then vector search among the profiles about those names. The model returns an answer and a small table as JSON; code drops any row whose number isn't in the profiles shown.
+- **Tools:** Qdrant in local mode (`data/qdrant/`, or a server with `QDRANT_URL`); Ollama's `nomic-embed-text` (768 dimensions). About 10 minutes to embed the full data, once per snapshot.
+- **Status:** built by Mark ([s11_complaint_rag](../architecture/s11_complaint_rag/)); not yet run on the 150 questions. Expected to score below s10: it measures RAG alone.
+
+### s12: Router between SQL and RAG
+
+- **Adds:** with `pipeline: rag: routed`, one LLM call after the plan routes each part: "sql" (an exact count, share, list or ranking: s10's path), "rag" (describe, summarize, explain, judge: s11's profiles) or "none" (predictions, advice). Code holds the routes to the plan's scope, and an in-scope part the profiles can't answer falls back to SQL.
+- **Why:** SQL is exact but only counts; RAG explains but only knows what a profile holds. Real users ask both, often in one question.
+- **Status:** built by Mark ([s12_rag_router](../architecture/s12_rag_router/)); not yet run on the 150 questions.
+
 ## Where RAG is used
 
-RAG (retrieval-augmented generation) means searching a store for the facts a question needs and adding them to the LLM's prompt. In this design it is used in **one place**: s7's name matching, for each part of a question (decided 2026-12-05, [context.md](../context.md#decisions)).
+RAG (retrieval-augmented generation) means searching a store for the facts a question needs and adding them to the LLM's prompt. In this design it is used in **two places**: s7's name matching, for each part of a question (decided 2026-12-05, [context.md](../context.md#decisions)), and from s11 on, the complaint profiles in Qdrant that a part can be answered from ([s11](#s11-rag-over-complaint-profiles)).
 
 ```mermaid
 flowchart TB
@@ -335,6 +375,7 @@ flowchart TB
 | Meanings of judgment words (s4) | code looks up each term's phrases in definitions/terms.yaml | no: an exact lookup |
 | Tables, columns, metrics, glossary (s1, s2) | the whole semantic layer, the same in every prompt (about 2,500 tokens, inside the 8k window) | no: no schema retrieval for now |
 | Worked examples (s9) | 8 fixed examples of plans, the same for every question | no |
+| Complaint profiles (s11, s12) | the exact profiles for the matched names, then vector search in Qdrant among the profiles about them | **yes** |
 | Complaint text | not used: out of scope, and this export has no narratives | no |
 
 - **Which parts go through RAG** is still open ([context.md](../context.md#open-questions), question 10). Proposed: the plan lists each part's company, product and issue words, and only those are matched. A part with none skips matching. That needs no extra LLM call, and the benchmark can score it: a part whose gold SQL names nothing should match nothing.
@@ -355,7 +396,8 @@ flowchart TB
 | dbt (dbt-duckdb) | cleaning and the star schema (s1), ready tables (s5); data tests that check what the model is told | s1, s5 | in use |
 | SQLGlot | checks the LLM's SQL before it runs: one read query, on known tables and columns | all | in use |
 | Ollama with Llama 3.2 3B | writes SQL, repairs it (s3), plans the parts with JSON output and guesses undefined words (s6). Temperature 0, seed 42, 8k context; reloaded before each step in the benchmark, so replies repeat | all | in use |
-| An embedding model | issue wording (s7, later): an Ollama embedding model or a sentence-transformers model (needs PyTorch). Not chosen yet; each download needs Mrunal's OK | s7 | planned |
+| An embedding model | complaint profiles (s11, s12): Ollama's `nomic-embed-text`. Issue wording for s7 is still future work | s11, s12 | in use |
+| Qdrant (qdrant-client) | the RAG index of complaint profiles: local mode in `data/qdrant/`, or a server with `QDRANT_URL` | s11, s12 | in use |
 | PyYAML | reads the cases, `architecture.yaml` and `terms.yaml` | all | in use |
 | pytest | smoke checks; never gated on a score | | in use |
 | GitHub Actions | CI on every push: the 500-row sample with `llama3.2:1b` | | in use |
@@ -363,7 +405,7 @@ flowchart TB
 | promptfoo (needs Node.js 20+) | optional viewer for saved runs | | in use |
 | Mermaid | the diagrams in these docs (GitHub draws them) | | in use |
 
-Not used, on purpose: no vector database (DuckDB holds the vectors), no agent framework (the plan is fixed code), and no hosted tracing (Langfuse was dropped on 2026-12-05, because the run files already record every prompt, reply, SQL and verdict, in git).
+Not used, on purpose: no agent framework (the plan is fixed code), and no hosted tracing (Langfuse was dropped on 2026-12-05, because the run files already record every prompt, reply, SQL and verdict, in git).
 
 ## Metrics
 

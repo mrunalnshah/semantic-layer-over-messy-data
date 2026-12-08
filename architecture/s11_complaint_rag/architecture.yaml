@@ -1,0 +1,18 @@
+# s11: s10 plus RAG: every part answered from complaint profiles retrieved from Qdrant.
+title: RAG over complaint profiles
+author: Mark Wagh
+summary: >
+  s10, with every part answered by RAG instead of SQL. Every complaint goes into a Qdrant
+  index as part of profiles that SQL computed: one per company, per company and product,
+  per product, issue and state, and one for the whole data, each with its counts, years,
+  top issues, responses, timeliness and serious complaints. A part gets the exact profiles
+  for the names the plan matched, then the nearest by meaning; the model answers from them,
+  and code drops any number that isn't in them. The difference from s10 is RAG on its own.
+tables: s5_ready_tables
+builds_on: s10_answer_check
+pipeline:
+  repair: 1
+  plan: true
+  checks: true
+  verify: true
+  rag: always

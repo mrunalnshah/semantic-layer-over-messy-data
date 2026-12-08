@@ -14,6 +14,9 @@ builds the answer.
                 warning; still suspicious, the first result stays, with a caveat
              -> with verify on: the model is asked once whether the SQL and result answer
                 the whole question; a "no" gets one more try, else a caveat
+             -> with rag on: a part may be answered from the complaint profiles in the
+                RAG index instead (query/rag.py): every part with rag: always, the parts
+                the part router picks with rag: routed (query/part_router.py)
              -> code builds the answer: one result per part, the reasons, the
                 architecture's notes (such as a name it matched), and the vague words
                 the plan had to guess, labeled as guesses
@@ -65,9 +68,25 @@ def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, 
                   plan={"parts": [asdict(p) for p in plan.parts], "guesses": plan.guesses,
                         **({"notes": plan.notes} if plan.notes else {})})
     answers: list[Answer] = []
-    for part in plan.parts:
+    routes = _routes(question, plan, arch, model, trace)
+    for part, route in zip(plan.parts, routes):
+        if route == "rag":
+            from query import rag
+            part_answer, entry = rag.answer_part(part.ask, part.spec, arch, db, model, trace)
+            if not part_answer.error_type:
+                trace.parts.append(entry)
+                answers.append(part_answer)
+                continue
+            if part.out_of_scope or arch.pipeline.rag == "always":
+                trace.parts.append(entry)
+                answers.append(_out_of_scope(part) if part.out_of_scope else part_answer)
+                continue
+            # routed, in scope, and the profiles don't answer it: the SQL path below, as before
+            rag_tried = {k: v for k, v in entry.items() if k != "prompt"}
+        else:
+            rag_tried = None
         if part.out_of_scope:
-            answers.append(Answer(text=f"Can't answer from this data: {part.out_of_scope}", route="out_of_scope"))
+            answers.append(_out_of_scope(part))
             trace.parts.append({"ask": part.ask, "source": "out_of_scope", "reason": part.out_of_scope})
             continue
         sql = arch.module.part_sql(part, answers)
@@ -88,9 +107,35 @@ def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, 
             part_answer = _check(part, part_answer, entry, answers, arch, db, model, max_rows, timeout_s, trace)
         if arch.pipeline.verify:
             part_answer = _verify(part, part_answer, entry, arch, db, model, max_rows, timeout_s, trace)
+        if rag_tried:
+            entry["rag_tried"] = rag_tried
         trace.parts.append(entry)
         answers.append(part_answer)
     return _combine(question, plan, answers, trace)
+
+
+def _routes(question: str, plan: Plan, arch, model, trace: Trace) -> list[str]:
+    """Each part's path: "sql" (and out-of-scope parts their reason) unless the RAG step is on.
+    rag: always sends every part to RAG; rag: routed asks the part router (query/part_router.py)."""
+    mode = arch.pipeline.rag
+    if mode == "always":
+        routes = ["rag"] * len(plan.parts)
+    elif mode == "routed":
+        from query import part_router
+        routes, reply = part_router.route_parts(question, plan.parts, model)
+        if reply is not None:
+            trace.prompt_tokens += reply.prompt_tokens
+            trace.reply_tokens += reply.reply_tokens
+            trace.llm_seconds += reply.seconds
+            trace.plan["router_reply"] = reply.text
+    else:
+        return ["none" if p.out_of_scope else "sql" for p in plan.parts]
+    trace.plan["routes"] = routes
+    return routes
+
+
+def _out_of_scope(part) -> Answer:
+    return Answer(text=f"Can't answer from this data: {part.out_of_scope}", route="out_of_scope")
 
 
 def _by_model(ask: str, arch, db, model, max_rows, timeout_s, trace: Trace, note: str = "") -> Answer:

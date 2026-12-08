@@ -20,7 +20,9 @@ def test_s10_switches():
     s10 = architecture.load("s10_answer_check")
     assert s10.builds_on == "s9_worked_examples" and s10.pipeline.verify
     assert s10.pipeline.switched_on() == {"repair": 1, "plan": True, "checks": True, "verify": True}
-    assert not any(architecture.load(n).pipeline.verify for n in architecture.names() if n != "s10_answer_check")
+    later = {"s11_complaint_rag", "s12_rag_router"}  # they build on s10 and keep its switches
+    assert not any(architecture.load(n).pipeline.verify for n in architecture.names()
+                   if n != "s10_answer_check" and n not in later)
 
 
 def test_verify_needs_plan():

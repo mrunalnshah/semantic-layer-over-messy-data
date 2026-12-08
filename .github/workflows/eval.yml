@@ -29,6 +29,7 @@ jobs:
           ollama serve > /dev/null 2>&1 &  # no-op if the installer already started the service
           timeout 60 sh -c 'until curl -sf http://localhost:11434/api/tags > /dev/null; do sleep 1; done'
           ollama pull "$LLM_MODEL"
+          ollama pull nomic-embed-text  # embeds s11's complaint profiles into Qdrant (RAG)
 
       - name: "Stage 1: load the sample and the definitions, build every architecture"
         # load -> definitions -> dbt build per architecture (seeds, models, data tests) -> architecture checks

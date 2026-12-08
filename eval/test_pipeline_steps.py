@@ -70,7 +70,8 @@ def test_pipeline_section_is_read_strictly():
 
 def test_each_step_keeps_the_switches_of_the_step_it_builds_on():
     """Every switch is off unless a step turns it on: s0 to s2 run the plain path, s3 turns
-    repair on, and a later step keeps the switches of the step it builds on."""
+    repair on, and a later step keeps the switches of the step it builds on. It may change
+    the value of one of them, as its one change (s12 turns s11's rag: always into routed)."""
     for name in ("s0_raw_schema", "s1_clean_tables", "s2_semantic_layer"):
         assert architecture.load(name).pipeline == Pipeline(), name
     assert architecture.load("s3_sql_repair").pipeline == Pipeline(repair=1)
@@ -78,7 +79,9 @@ def test_each_step_keeps_the_switches_of_the_step_it_builds_on():
         arch = architecture.load(name)
         if arch.builds_on:
             kept = architecture.load(arch.builds_on).pipeline.switched_on()
-            assert kept.items() <= arch.pipeline.switched_on().items(), name
+            own = arch.pipeline.switched_on()
+            assert kept.keys() <= own.keys(), name
+            assert sum(own[k] != v for k, v in kept.items()) <= 1, name
 
 
 def test_repair_off_returns_the_unusable_sql(fake_llm):

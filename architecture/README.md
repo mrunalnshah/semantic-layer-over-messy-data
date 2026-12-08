@@ -14,6 +14,9 @@ The project builds one architecture, one component at a time. Each folder here i
 | [s7_name_matching](s7_name_matching/) | Mrunal Shah | s5's tables | Name matching, the RAG step: company names the plan gives matched by short names, legal endings, first words and typos; issue words by the words they share; each match named in the answer |
 | [s8_result_checks](s8_result_checks/) | Mrunal Shah | s5's tables | Result checks: no rows, the wrong number of rows, a tie at the cut-off, a condition code's SQL left out; the model retries once, then a caveat (pipeline: `checks: true`) |
 | [s9_worked_examples](s9_worked_examples/) | Mrunal Shah | s5's tables | Worked examples: 8 made-up questions with their plans in the plan prompt, covering every field of the form; never benchmark questions |
+| [s10_answer_check](s10_answer_check/) | Mark Wagh | s5's tables | Answer check: the model checks each part's SQL and result against the question once; a "no" with a reason gets one retry, else a caveat (pipeline: `verify: true`) |
+| [s11_complaint_rag](s11_complaint_rag/) | Mark Wagh | s5's tables, plus a Qdrant index | RAG: every complaint in profiles SQL computed (per company, company and product, product, issue, state), embedded in Qdrant; each part answered from the exact and nearest profiles, numbers checked by code (pipeline: `rag: always`) |
+| [s12_rag_router](s12_rag_router/) | Mark Wagh | s5's tables, plus s11's index | Router: one LLM call sends each part to SQL (s10's path), to RAG (s11's profiles) or leaves it out of scope (pipeline: `rag: routed`) |
 
 Results: [results/REPORT.md](../results/REPORT.md).
 
@@ -58,6 +61,8 @@ flowchart LR
 | `repair: N` (0–3) | When the SQL can't be used (no SQL, doesn't parse, unknown table or column, DuckDB error, timeout), the LLM sees the error as the next turn of the same chat and writes the SQL again, up to N times. SQL that runs but returns the wrong result is never retried. | 0 |
 | `checks: true` | With the plan on: the architecture's `check_part()` checks each part's result. A suspicious one goes to the model once more, with the warning at the end of its context; the retry is kept if it passes, else the first result stays, with a caveat. A tie only gets a caveat. | false |
 | `plan: true` | One LLM call splits the question into standalone parts (JSON output), each in or out of scope. The architecture's `plan_parts()` makes the plan and `part_sql()` writes a part's SQL; a part it can't write goes the plain path, with repair. Each part's result is part of the answer, and the benchmark matches each one. | false |
+| `verify: true` | With the plan on: once a part's result is final, the model is asked once whether its SQL and result answer the whole question. A "no" with a reason sends the part back to the model once; the retry is kept only if it runs and passes the checks, else a caveat. | false |
+| `rag: always` or `routed` | With the plan on: parts answered from the complaint profiles in a Qdrant index (`query/rag.py`) instead of by SQL. The architecture's `documents(db)` writes the profiles; `python -m pipeline` embeds them (Ollama, `nomic-embed-text`). `always`: every part; `routed`: the part router (`query/part_router.py`) picks SQL, RAG or out of scope for each part. | off |
 
 If your idea needs a new step, or any other change to shared code, it is a change for **every** architecture. Write the step in `query/`, off by default, and add its switch to `architecture.Pipeline`. Propose it in its own pull request, and rerun every architecture afterwards: the shared-code fingerprint changes, and the report warns about comparing runs across it.
 
@@ -87,7 +92,7 @@ If your idea needs a new step, or any other change to shared code, it is a chang
 
 ## The interface
 
-`context.py` is a module with one required function and two optional ones:
+`context.py` is a module with one required function and a few optional ones:
 
 ```python
 def build_context(question: str, db) -> str:
@@ -98,6 +103,11 @@ def validate(db) -> list[str]:
 
 def assumptions(sql: str) -> list[str]:
     """Optional. Notes shown to chat users about what an answer means. Never scored."""
+
+def documents(db):
+    """Needed with pipeline: rag. Yields {"id", "text", "payload"}: the documents the RAG
+    index holds (s11: complaint profiles). payload keys kind, company, product, issue and
+    state are used by retrieval."""
 ```
 
 `db` is a `query.executor.Database` that sees only your schema (or `main` for `tables: raw`), plus the `definitions` schema with `definitions: true`:

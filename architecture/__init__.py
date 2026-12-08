@@ -50,6 +50,7 @@ class ArchitectureError(Exception):
     """An architecture folder is incomplete or inconsistent; the message says how to fix it."""
 
 
+RAG_MODES = ("off", "always", "routed")
 MAX_REPAIRS = 3  # more retries than this only add minutes per question: the model repeats itself
 
 
@@ -78,6 +79,12 @@ class Pipeline:
     # with its reason; if the retry can't run or fails the checks, the first result stays,
     # with a caveat. One verification per part, never a loop.
     verify: bool = False
+    # With the plan on: which parts are answered from the complaint profiles in the RAG
+    # index (query/rag.py) instead of by SQL. "off": none. "always": every part (the RAG
+    # path alone). "routed": the router (query/part_router.py) sends each part to SQL, to
+    # RAG, or leaves it out of scope. The architecture's context.py writes the profiles
+    # (documents(db)); the pipeline embeds them into Qdrant when it builds.
+    rag: str = "off"
 
     def switched_on(self) -> dict[str, int | bool]:
         """The switches that differ from the plain path, e.g. {"repair": 1, "plan": True}."""
@@ -246,7 +253,12 @@ def parse_pipeline(value, source: Path | str = "architecture.yaml") -> Pipeline:
         raise ArchitectureError(f"{source}: pipeline verify must be true or false, not {verify!r}")
     if verify and not plan:
         raise ArchitectureError(f"{source}: pipeline verify needs plan: true (it verifies each part's result)")
-    return Pipeline(repair=repair, plan=plan, checks=checks, verify=verify)
+    rag = value.get("rag", "off")
+    if rag not in RAG_MODES:
+        raise ArchitectureError(f"{source}: pipeline rag must be one of {', '.join(RAG_MODES)}, not {rag!r}")
+    if rag != "off" and not plan:
+        raise ArchitectureError(f"{source}: pipeline rag needs plan: true (it answers each part)")
+    return Pipeline(repair=repair, plan=plan, checks=checks, verify=verify, rag=rag)
 
 
 def _folder_digest(folder: Path) -> str:

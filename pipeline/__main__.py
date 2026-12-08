@@ -2,7 +2,8 @@
 
     download (full dataset, if missing) -> load raw_complaints -> load the definitions
     (definitions/*.csv, into schema `definitions`) -> build each architecture's tables
-    (dbt build, into its own schema) -> run each architecture's checks
+    (dbt build, into its own schema; with pipeline: rag, its complaint profiles embedded
+    into Qdrant) -> run each architecture's checks
 
 Run from the project root:
     uv run python -m pipeline                                   # dataset "full": all of data/complaints.csv
@@ -62,6 +63,18 @@ def main() -> int:
                 return 1
             built.add(owner.name)
             print(f"{arch.name}: {'built' if did_build else 'up to date'} (schema {owner.name})")
+
+    indexed = set()
+    for arch in archs:
+        if arch.pipeline.rag == "off":
+            continue
+        from query import rag
+        name = rag.collection(arch, dataset.db_path)
+        if name in indexed:
+            continue
+        did_index = rag.ensure_index(arch, dataset, force=args.rebuild)
+        indexed.add(name)
+        print(f"{arch.name}: RAG index {name} {'built' if did_index else 'up to date'}")
 
     _step("5/5 Check each architecture")
     failed = False

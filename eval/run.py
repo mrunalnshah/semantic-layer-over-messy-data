@@ -59,7 +59,7 @@ WRITE_ATTEMPTS = 10        # tries to replace the run file (about 9 s in all) be
 SHARED_CODE = (            # every file on the path from question to verdict that no architecture owns
     "architecture/__init__.py",
     "query/ask.py", "query/llm.py", "query/sql_compiler.py", "query/sql_checker.py",
-    "query/executor.py", "query/answer_composer.py",
+    "query/executor.py", "query/answer_composer.py", "query/plan.py", "query/rag.py", "query/part_router.py",
     "eval/run.py", "eval/score.py",
 )
 
@@ -89,6 +89,10 @@ def main() -> int:
     for arch in archs:
         if build.ensure_built(arch, dataset):  # current tables, or a fresh build if the dbt project changed
             print(f"Built {arch.table_owner.name}")
+        if arch.pipeline.rag != "off":
+            from query import rag
+            if rag.ensure_index(arch, dataset):  # the complaint profiles, rebuilt if their code or the data changed
+                print(f"Built RAG index {rag.collection(arch, dataset.db_path)}")
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"_{dataset.name}_{_slug(args.model)}"
     runs_dir = args.results_dir / "runs"
@@ -129,7 +133,8 @@ def _run_architecture(arch, dataset, cases, answers, args, common, path: Path) -
         "finished_at": None,
         "architecture": {"name": arch.name, "title": arch.title, "author": arch.author, "summary": arch.summary,
                          "tables": arch.tables, "fingerprint": arch.fingerprint(),
-                         "pipeline": dataclasses.asdict(arch.pipeline), "builds_on": arch.builds_on},
+                         "pipeline": dataclasses.asdict(arch.pipeline), "builds_on": arch.builds_on,
+                         **({"rag_index": _rag_index(arch, dataset)} if arch.pipeline.rag != "off" else {})},
         "prompt_template": arch.prompt_template or llm.PROMPT,
         "reply_format": REPLY_FORMAT,
         "contexts": {},
@@ -281,6 +286,11 @@ def _tally(results: list[dict], groups_of) -> dict[str, dict]:
     for entry in tally.values():
         entry["accuracy"] = entry["passed"] / entry["total"]
     return dict(sorted(tally.items()))
+
+
+def _rag_index(arch, dataset) -> dict:
+    from query import rag
+    return rag.index_info(arch, dataset.db_path)
 
 
 def _stored(part: dict, record: dict) -> dict:
