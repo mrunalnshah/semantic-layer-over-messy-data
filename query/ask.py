@@ -57,8 +57,8 @@ def ask(
     arch = (architecture_name if isinstance(architecture_name, Architecture)
             else architecture.load(architecture_name) if architecture_name else architecture.current())
     db = arch.database(datasets.get(dataset))
-    if use_router and router.route(question) == router.OUT_OF_SCOPE:
-        answer = answer_composer.out_of_scope(llm.decline(question))
+    if use_router and router.route(question, model) == router.OUT_OF_SCOPE:
+        answer = answer_composer.out_of_scope(llm.decline(question, model))
         answer.architecture = arch.name
         return answer
 

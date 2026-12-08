@@ -17,8 +17,8 @@ SQL = "sql"
 OUT_OF_SCOPE = "out_of_scope"
 
 
-def route(question: str) -> str:
+def route(question: str, model: str | None = None) -> str:
     """Returns SQL or OUT_OF_SCOPE for `question`. Raises if Ollama isn't running."""
     if not question.strip():
         return OUT_OF_SCOPE
-    return SQL if llm.classify(question) == "data" else OUT_OF_SCOPE
+    return SQL if llm.classify(question, model) == "data" else OUT_OF_SCOPE

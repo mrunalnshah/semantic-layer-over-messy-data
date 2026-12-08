@@ -73,6 +73,11 @@ class Pipeline:
     # model, with the warning; if that still looks wrong, the first result is kept with a
     # caveat. A tie at the cut-off only gets a caveat.
     checks: bool = False
+    # With the plan on: after a part's result is final, ask the model once whether the SQL
+    # and result answer the whole question. A "no" sends the part back to the model once,
+    # with its reason; if the retry can't run or fails the checks, the first result stays,
+    # with a caveat. One verification per part, never a loop.
+    verify: bool = False
 
     def switched_on(self) -> dict[str, int | bool]:
         """The switches that differ from the plain path, e.g. {"repair": 1, "plan": True}."""
@@ -236,7 +241,12 @@ def parse_pipeline(value, source: Path | str = "architecture.yaml") -> Pipeline:
         raise ArchitectureError(f"{source}: pipeline checks must be true or false, not {checks!r}")
     if checks and not plan:
         raise ArchitectureError(f"{source}: pipeline checks needs plan: true (it checks each part's result)")
-    return Pipeline(repair=repair, plan=plan, checks=checks)
+    verify = value.get("verify", False)
+    if not isinstance(verify, bool):
+        raise ArchitectureError(f"{source}: pipeline verify must be true or false, not {verify!r}")
+    if verify and not plan:
+        raise ArchitectureError(f"{source}: pipeline verify needs plan: true (it verifies each part's result)")
+    return Pipeline(repair=repair, plan=plan, checks=checks, verify=verify)
 
 
 def _folder_digest(folder: Path) -> str:

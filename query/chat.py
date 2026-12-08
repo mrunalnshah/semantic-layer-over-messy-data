@@ -8,7 +8,10 @@ Pick the architecture and dataset with environment variables (defaults: s2_seman
 """
 
 import chainlit as cl
+import ollama
+from chainlit.input_widget import Select
 
+from query import llm
 from query.answer_composer import Answer
 from query.ask import ask
 
@@ -16,10 +19,31 @@ MAX_ROWS_SHOWN = 20  # display limit only; the Answer keeps every row
 MAX_CELL_CHARS = 80  # complaint narratives can run to pages
 
 
+def installed_models() -> list[str]:
+    """The models Ollama has pulled (embedding models excluded), default model first."""
+    names = sorted(m.model for m in ollama.list().models if "embed" not in m.model)
+    default = next((n for n in names if n.split(":")[0] == llm.MODEL.split(":")[0]), None)
+    return ([default] if default else []) + [n for n in names if n != default]
+
+
+@cl.on_chat_start
+async def on_chat_start() -> None:
+    """Shows a model picker in the chat settings (the gear next to the message box)."""
+    models = installed_models()
+    settings = await cl.ChatSettings([Select(id="model", label="Model (Ollama)", values=models, initial_index=0)]).send()
+    cl.user_session.set("model", settings["model"])
+
+
+@cl.on_settings_update
+async def on_settings_update(settings: dict) -> None:
+    cl.user_session.set("model", settings["model"])
+
+
 @cl.on_message
 async def on_message(message: cl.Message) -> None:
-    answer = await cl.make_async(ask)(message.content)  # ask() blocks; keep it off the event loop
-    await cl.Message(content=to_markdown(answer)).send()
+    model = cl.user_session.get("model")  # None until the picker has loaded: ask() then uses the default
+    answer = await cl.make_async(lambda: ask(message.content, model=model))()  # ask() blocks; keep it off the event loop
+    await cl.Message(content=f"*Model: {model or llm.MODEL}*\n\n" + to_markdown(answer)).send()
 
 
 def to_markdown(answer: Answer) -> str:

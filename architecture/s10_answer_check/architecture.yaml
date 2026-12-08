@@ -1,0 +1,17 @@
+# s10: s9 plus a validation call: the model checks each answer against the question once.
+title: Answer check by the model
+author: Mark Wagh
+summary: >
+  s9, plus one validation call per part before the answer is built. The model sees the
+  part's question, the SQL that ran and the first rows of its result, and says whether
+  they answer the whole question, naming what is missing if not. A "no" sends the part
+  back to the model once with that reason; the retry is kept only if it runs and passes
+  s8's checks, else the first result stays with a caveat. The difference from s9 is the
+  value of asking the model to re-read its own answer against the question.
+tables: s5_ready_tables
+builds_on: s9_worked_examples
+pipeline:
+  repair: 1
+  plan: true
+  checks: true
+  verify: true

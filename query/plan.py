@@ -12,6 +12,8 @@ builds the answer.
              -> with checks on: each part's result is checked (the architecture's
                 check_part). A suspicious one goes to the model once more, with the
                 warning; still suspicious, the first result stays, with a caveat
+             -> with verify on: the model is asked once whether the SQL and result answer
+                the whole question; a "no" gets one more try, else a caveat
              -> code builds the answer: one result per part, the reasons, the
                 architecture's notes (such as a name it matched), and the vague words
                 the plan had to guess, labeled as guesses
@@ -29,7 +31,7 @@ from dataclasses import asdict, dataclass, field
 
 import duckdb
 
-from query import answer_composer, sql_checker
+from query import answer_composer, llm, sql_checker
 from query.answer_composer import Answer, Trace
 from query.executor import QueryTimeout
 
@@ -84,6 +86,8 @@ def answer(question: str, arch, db, *, model: str | None, max_rows: int | None, 
                      **({"code_sql": sql, "code_error": failure} if failure else {})}
         if arch.pipeline.checks:
             part_answer = _check(part, part_answer, entry, answers, arch, db, model, max_rows, timeout_s, trace)
+        if arch.pipeline.verify:
+            part_answer = _verify(part, part_answer, entry, arch, db, model, max_rows, timeout_s, trace)
         trace.parts.append(entry)
         answers.append(part_answer)
     return _combine(question, plan, answers, trace)
@@ -130,6 +134,67 @@ def _check(part, first: Answer, entry: dict, earlier: list, arch, db, model, max
         first.text = " ".join([first.text, *caveats])
         first.assumptions = [*first.assumptions, *caveats]
     return first
+
+
+VERIFY_PROMPT = """You check an answer from a database against the question that was asked.
+
+Question: {question}
+
+SQL that was run:
+{sql}
+
+Its result ({n} row(s); columns: {columns}):
+{rows}
+
+Does this SQL and result answer the WHOLE question: every condition it states (product, \
+company, place, time, kind of response), the thing it asks for (a count, a share, a list, \
+a ranking), and the grouping or the number of rows it asks for? Say matches=false only if \
+you can name something specific the SQL leaves out or gets wrong. If unsure, say true. \
+Reply as JSON: {{"matches": true or false, "problem": "what is missing or wrong, or empty"}}"""
+VERIFY_FORMAT = {"type": "object", "required": ["matches", "problem"], "additionalProperties": False,
+                 "properties": {"matches": {"type": "boolean"}, "problem": {"type": "string"}}}
+VERIFY_ROWS = 8  # rows of the result shown to the model
+
+VERIFY_NOTE = ("-- A first answer to this question was checked and judged not to match it: {problem} "
+               "Write SQL that answers the whole question, with every condition it states.")
+
+
+def _verify(part, current: Answer, entry: dict, arch, db, model, max_rows, timeout_s, trace: Trace) -> Answer:
+    """Asks the model once whether the part's SQL and result answer its question. On "no",
+    the model gets one more try with its reason. The retry is kept if it runs and passes
+    the architecture's checks (when on); otherwise the current result stays, with a caveat."""
+    if current.error_type or current.route == "out_of_scope" or not current.sql:
+        return current
+    shown = "\n".join(str(tuple(r)) for r in current.rows[:VERIFY_ROWS]) or "(no rows)"
+    prompt = VERIFY_PROMPT.format(question=part.ask, sql=current.sql, n=len(current.rows),
+                                  columns=", ".join(current.columns), rows=shown)
+    reply = llm.structured(prompt, VERIFY_FORMAT, model)
+    trace.prompt_tokens += reply.prompt_tokens
+    trace.reply_tokens += reply.reply_tokens
+    trace.llm_seconds += reply.seconds
+    try:
+        verdict = json.loads(reply.text)
+        matches, problem = bool(verdict.get("matches", True)), str(verdict.get("problem", "")).strip()
+    except (ValueError, AttributeError):
+        matches, problem = True, ""  # an unreadable verdict is not a reason to change the answer
+    entry["verify"] = {"matches": matches, "problem": problem}
+    if matches or not problem:
+        return current
+    retry = _by_model(part.ask, arch, db, model, max_rows, timeout_s, trace, note=VERIFY_NOTE.format(problem=problem))
+    still = []
+    if not retry.error_type and arch.pipeline.checks:
+        still = [w for w in arch.module.check_part(part, retry, "llm", db) if w.kind != "tie"]
+    entry["verify"]["retry"] = {"sql": retry.sql, "prompt": retry.trace.prompt, "reply": retry.trace.reply,
+                                "error_type": retry.error_type, "checks": [w.text for w in still]}
+    if not retry.error_type and not still:
+        entry["verify"]["kept"] = "retry"
+        entry["sql"] = retry.sql
+        return retry
+    entry["verify"]["kept"] = "first"
+    caveat = f"Check: the model judged this may not match the question: {problem}"
+    current.text = f"{current.text} {caveat}"
+    current.assumptions = [*current.assumptions, caveat]
+    return current
 
 
 def _run_code_sql(ask: str, sql: str, db, arch, max_rows, timeout_s, trace: Trace):

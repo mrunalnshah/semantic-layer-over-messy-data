@@ -152,13 +152,20 @@ def structured(prompt: str, schema: dict, model: str | None = None) -> Reply:
     return _sql_call(({"role": "user", "content": prompt},), model or MODEL, schema)
 
 
+def _extra(model: str) -> dict:
+    """Extra ollama.chat arguments for a model. Qwen 3.x models "think" for thousands of
+    hidden tokens before answering (minutes per question on a laptop), so thinking is off
+    for them; every other model is called exactly as before."""
+    return {"think": False} if model.lower().startswith("qwen3") else {}
+
+
 def _sql_call(messages: tuple[dict, ...], model: str, schema: dict | None = None) -> Reply:
     """Sends `messages` (the last one is the prompt) and times the reply."""
     started = time.perf_counter()
     if schema is None:
-        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS)
+        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS, **_extra(model))
     else:
-        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS, format=schema)
+        response = ollama.chat(model=model, messages=list(messages), options=OPTIONS, format=schema, **_extra(model))
     return Reply(
         text=response["message"]["content"],
         prompt=messages[-1]["content"],
@@ -231,7 +238,7 @@ def _read(get) -> str:
         return ""
 
 
-def classify(question: str) -> str:
+def classify(question: str, model: str | None = None) -> str:
     """Returns "other" if the model says the message isn't a question about the data, else "data".
 
     Anything but a clear OTHER counts as "data": a misrouted data question would lose a
@@ -241,7 +248,7 @@ def classify(question: str) -> str:
     for example, answer in CLASSIFY_EXAMPLES:
         messages += [{"role": "user", "content": example}, {"role": "assistant", "content": json.dumps({"route": answer})}]
     messages.append({"role": "user", "content": question})
-    response = ollama.chat(model=MODEL, messages=messages, options=OPTIONS, format=CLASSIFY_FORMAT)
+    response = ollama.chat(model=model or MODEL, messages=messages, options=OPTIONS, format=CLASSIFY_FORMAT, **_extra(model or MODEL))
     try:
         route = json.loads(response["message"]["content"]).get("route", "")
     except (json.JSONDecodeError, AttributeError):
@@ -249,12 +256,12 @@ def classify(question: str) -> str:
     return "other" if route == "OTHER" else "data"
 
 
-def decline(question: str) -> str:
+def decline(question: str, model: str | None = None) -> str:
     """A short, friendly reply saying the message is out of scope, with example questions."""
-    return _chat(DECLINE_PROMPT.format(question=question)).strip()
+    return _chat(DECLINE_PROMPT.format(question=question), model).strip()
 
 
-def _chat(prompt: str) -> str:
+def _chat(prompt: str, model: str | None = None) -> str:
     """Sends one user message and returns the reply text."""
-    response = ollama.chat(model=MODEL, messages=[{"role": "user", "content": prompt}], options=OPTIONS)
+    response = ollama.chat(model=model or MODEL, messages=[{"role": "user", "content": prompt}], options=OPTIONS, **_extra(model or MODEL))
     return response["message"]["content"]
