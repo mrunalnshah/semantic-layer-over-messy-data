@@ -18,6 +18,7 @@ import architecture
 from architecture.s6_question_plan import context as s6
 from architecture.s9_worked_examples import context as s9
 from eval import benchmark
+from eval.full_data import needs_full_data
 from pipeline import datasets
 from query import llm, sql_checker
 from query.answer_composer import Answer
@@ -81,6 +82,7 @@ def test_the_planner_gets_the_examples_before_the_question(planner):
         assert f"Example question: {question}\nIts plan: " in s9.EXAMPLES_TEXT
 
 
+@needs_full_data("the examples use values, such as the 'Fax' channel, that only the full data has")
 def test_the_examples_fill_in_every_field_with_values_the_form_allows():
     schema = s6.schema(VOCAB)["properties"]["parts"]["items"]["properties"]
     filled = set()
@@ -99,7 +101,20 @@ def test_the_examples_fill_in_every_field_with_values_the_form_allows():
     assert len(s9.EXAMPLES) == 8
 
 
-@pytest.mark.parametrize("question, plan", s9.EXAMPLES, ids=[f"example{n}" for n in range(1, 9)])
+# Examples whose questions have no rows in the 500-row sample.
+ROWS_ONLY_IN_FULL_DATA = {
+    3: "the sample has no student loan complaints closed with non-monetary relief in 2018-2022",
+    5: "the sample has no late answers to servicemembers",
+    6: "company_severity ranks no payday lender in the sample (500-complaint minimum)",
+    7: "the sample has no faxed money transfer complaints",
+    8: "the sample has no serious vehicle loan problems in the last 3 years",
+}
+
+
+@pytest.mark.parametrize("question, plan", [
+    pytest.param(question, plan, id=f"example{n}",
+                 marks=[needs_full_data(ROWS_ONLY_IN_FULL_DATA[n])] if n in ROWS_ONLY_IN_FULL_DATA else [])
+    for n, (question, plan) in enumerate(s9.EXAMPLES, start=1)])
 def test_code_writes_each_examples_sql_and_it_returns_rows(planner, question, plan):
     planner(full_plan(plan))
     parsed, _ = s9.plan_parts(question, DB)

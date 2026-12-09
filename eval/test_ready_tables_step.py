@@ -19,6 +19,7 @@ import pytest
 import architecture
 from architecture.s4_definitions import context as s4
 from architecture.s5_ready_tables import context as s5
+from eval.full_data import needs_full_data
 from pipeline import datasets
 from query.executor import Database
 
@@ -75,6 +76,7 @@ def test_the_company_ranking_follows_the_definitions():
                      f"AND product IS NOT NULL AND {column} <= 3 ORDER BY ALL") == expected
 
 
+@needs_full_data("company_severity ranks only companies with 500 complaints, and none in the sample has them")
 def test_the_top_products_follow_the_definition():
     expected = raw(RAW.format(select='r."Product"', where=s4.TERMS["last_3_years"]["sql"])
                    + " GROUP BY 1 HAVING 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) >= 1"

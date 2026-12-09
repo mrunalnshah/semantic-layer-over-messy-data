@@ -21,6 +21,7 @@ import architecture
 from architecture import Pipeline
 from architecture.s6_question_plan import context as s6
 from architecture.s7_name_matching import context as s7
+from eval.full_data import needs_full_data
 from pipeline import datasets
 from query import llm
 from query.ask import ask
@@ -54,6 +55,7 @@ def test_s7_is_s6_plus_name_matching():
     assert s7.part_sql is s6.part_sql and s7.validate is s6.validate
 
 
+@needs_full_data("the short names list companies that are among the 50 largest only in the full data")
 def test_every_short_name_points_to_one_of_the_50_largest_companies():
     db = S7.database(DATASET)
     largest = {r[0] for r in db.run("SELECT c.company_name FROM fct_complaints f JOIN dim_company c USING (company_id) "
