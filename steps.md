@@ -2,7 +2,7 @@
 
 > **Historical guide.** This is how the placeholder skeleton was built (Steps 0–5). The data pipeline and query modules have since replaced the placeholders: for today's commands see the [README](README.md); for the data and cleaning rules see [docs/data.md](docs/data.md).
 >
-> **Paths have moved since (2026-12-03).** The dbt project is now `architecture/s1_clean_tables/dbt/`, built by `python -m pipeline` (not `dbt` directly). The context builder became one `context.py` per architecture in `architecture/`. `eval/questions.yaml` became `eval/cases.yaml`, and the benchmark runs with `eval/run.py`. See [architecture/README.md](architecture/README.md) and [eval/README.md](eval/README.md).
+> **Paths have moved since (2026-12-03).** The dbt project is now `architecture/s1_clean_tables/dbt/`, built by `python -m pipeline` (not `dbt` directly). The context builder became one `context.py` per architecture in `architecture/`. `eval/questions.yaml` became `eval/cases.yaml`, and the benchmark runs with `eval/run.py`. See [architecture/README.md](architecture/README.md) and [eval/README.md](eval/README.md). The `pipeline/dbt/` commands below are history: don't run them. A `pipeline/dbt/` folder left on your disk is unused; delete it.
 
 From raw CSV to evaluation report, one stage at a time. Each step gives the files to create, the commands to run, and a check that tells you it worked. The [README](README.md) and [docs/](docs/architecture.md) explain the design; this file builds it.
 

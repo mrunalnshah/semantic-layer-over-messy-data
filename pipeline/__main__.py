@@ -2,8 +2,9 @@
 
     download (full dataset, if missing) -> load raw_complaints -> load the definitions
     (definitions/*.csv, into schema `definitions`) -> build each architecture's tables
-    (dbt build, into its own schema; with pipeline: rag, its complaint profiles embedded
-    into Qdrant) -> run each architecture's checks
+    (dbt build, into its own schema, after any project it reads: s1 before s5; with
+    pipeline: rag, its complaint profiles embedded into Qdrant) -> run each
+    architecture's checks
 
 Run from the project root:
     uv run python -m pipeline                                   # dataset "full": all of data/complaints.csv
@@ -48,21 +49,27 @@ def main() -> int:
     print(f"definitions {definitions.load(dataset)}: {', '.join(definitions.tables())}")
 
     _step("4/5 Build each architecture's tables")
-    built = set()
+    # Each dbt project after the ones it reads (s1 before s5), including ones not asked
+    # for. A project is rebuilt when one it reads was rebuilt now, so it never keeps
+    # tables made from the old ones.
+    rebuilt = set()
+    try:
+        order = build.build_order(archs)
+        reads = {owner.name: [upstream.name for upstream in build.reads_from(owner)] for owner in order}
+        for owner in order:
+            stale = any(name in rebuilt for name in reads[owner.name])
+            if build.ensure_built(owner, dataset, force=args.rebuild or stale):
+                rebuilt.add(owner.name)
+            users = [a.name for a in archs if a.table_owner is not None and a.table_owner.name == owner.name]
+            readers = [name for name, upstream in reads.items() if owner.name in upstream]
+            why = f"tables for {', '.join(users)}" if users else f"read by {', '.join(readers)}"
+            print(f"{owner.name}: {'built' if owner.name in rebuilt else 'up to date'} ({why})")
+    except build.BuildError as error:
+        print(error)
+        return 1
     for arch in archs:
-        owner = arch.table_owner
-        if owner is None:
+        if arch.table_owner is None:
             print(f"{arch.name}: queries raw_complaints, nothing to build")
-        elif owner.name in built:
-            print(f"{arch.name}: uses {owner.name}'s tables (above)")
-        else:
-            try:
-                did_build = build.ensure_built(arch, dataset, force=args.rebuild)
-            except build.BuildError as error:
-                print(error)
-                return 1
-            built.add(owner.name)
-            print(f"{arch.name}: {'built' if did_build else 'up to date'} (schema {owner.name})")
 
     indexed = set()
     for arch in archs:

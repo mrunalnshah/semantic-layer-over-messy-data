@@ -8,6 +8,10 @@ never overwrite another's, and the raw table stays exactly as loaded.
 A build is recorded in main._architecture_builds with the dbt project's fingerprint and
 the dataset's. While both are unchanged the build is current and is skipped; edit a
 model or reload the data and the next `ensure_built` rebuilds it from scratch.
+
+One dbt project may read another's schema: s5's sources.yml reads s1_clean_tables.
+`build_order` finds these from the `schema:` of each dbt source, so building s5 (or s9,
+which uses s5's tables) builds s1 first, even on a machine where nothing is built yet.
 """
 
 import os
@@ -16,14 +20,59 @@ import sys
 from datetime import datetime, timezone
 
 import duckdb
+import yaml
 
+import architecture
 from architecture import ROOT as ARCHITECTURE_ROOT
 from architecture import Architecture
 from pipeline.datasets import Dataset
 
 
 class BuildError(Exception):
-    """dbt build failed; dbt's own output above says why."""
+    """dbt build failed (dbt's own output above says why), or the projects read each other in a loop."""
+
+
+def reads_from(owner: Architecture) -> list[Architecture]:
+    """The architectures whose schemas `owner`'s dbt project reads as sources, in name order.
+
+    Read from the `schema:` of every source in the project's model YAML files. A schema
+    that isn't an architecture (main, definitions) is loaded by the pipeline, not built.
+    """
+    project = yaml.safe_load((owner.dbt_dir / "dbt_project.yml").read_text(encoding="utf-8")) or {}
+    names = set(architecture.names())
+    found = set()
+    for model_path in project.get("model-paths", ["models"]):
+        for path in sorted((owner.dbt_dir / model_path).rglob("*.yml")):
+            for source in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("sources") or []:
+                schema = source.get("schema")
+                if schema in names and schema != owner.name:
+                    found.add(schema)
+    return [architecture.load(name).table_owner for name in sorted(found)]
+
+
+def build_order(archs: list[Architecture]) -> list[Architecture]:
+    """The dbt projects to build for `archs`: each one's table owner and every project it
+    reads from, each after the ones it reads. Raises BuildError if two read each other."""
+    order: list[Architecture] = []
+    done, visiting = set(), []
+
+    def visit(owner: Architecture) -> None:
+        if owner.name in done:
+            return
+        if owner.name in visiting:
+            loop = " -> ".join([*visiting[visiting.index(owner.name):], owner.name])
+            raise BuildError(f"dbt projects read each other's schemas in a loop: {loop}")
+        visiting.append(owner.name)
+        for upstream in reads_from(owner):
+            visit(upstream)
+        visiting.pop()
+        done.add(owner.name)
+        order.append(owner)
+
+    for arch in archs:
+        if arch.table_owner is not None:
+            visit(arch.table_owner)
+    return order
 
 
 def ensure_built(arch: Architecture, dataset: Dataset, force: bool = False) -> bool:

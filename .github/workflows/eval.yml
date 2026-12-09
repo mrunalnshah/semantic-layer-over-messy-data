@@ -20,6 +20,17 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
 
+      - name: No build output committed
+        # Tracked files that .gitignore covers: dbt's target/ and logs/, DuckDB files, caches.
+        # They come from a local build (git add -A) and differ on every machine.
+        run: |
+          committed=$(git ls-files --cached --ignored --exclude-standard)
+          if [ -n "$committed" ]; then
+            echo "These files are build output and should not be in git (git rm --cached them):"
+            echo "$committed"
+            exit 1
+          fi
+
       - name: Install dependencies
         run: uv sync --locked  # fails if uv.lock is out of date with pyproject.toml
 
@@ -37,6 +48,17 @@ jobs:
 
       - name: "Stage 3: smoke checks (scoring rule, cases, frozen answers, architectures, end to end)"
         run: uv run pytest eval -s
+
+      - name: The build left git clean
+        # Building and testing must write only ignored files (data/, dbt's target/ and logs/),
+        # or the next local build would show them as changes to commit.
+        run: |
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then
+            echo "Building or testing changed or added files that git doesn't ignore:"
+            echo "$changed"
+            exit 1
+          fi
 
       - name: "Stage 3: short benchmark run (first 10 cases, every architecture)"
         run: uv run python eval/run.py --dataset sample --model "$LLM_MODEL" --limit 10 --results-dir "$RUNNER_TEMP/results" --note "CI ${GITHUB_SHA::7}"

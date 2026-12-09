@@ -81,7 +81,21 @@ uv run python eval/run.py --dataset sample --limit 10
 CFPB_DATASET=sample uv run pytest eval -s          # smoke checks, as CI runs them
 ```
 
-Pick an architecture with `-a` (or `ARCHITECTURE` for the chat UI; the default is `s2_semantic_layer`):
+**Try the final architecture, s9, from a fresh clone** (needs uv and Ollama with `llama3.2`; the sample takes a few minutes, the full data downloads about 5.8 GB):
+
+```bash
+git clone -b feature/insight-architecture https://github.com/mrunalnshah/semantic-layer-over-messy-data.git
+cd semantic-layer-over-messy-data
+uv sync
+ollama pull llama3.2
+uv run python -m pipeline --dataset sample -a s9_worked_examples       # or leave out --dataset for the full data
+uv run python -m query.ask --dataset sample -a s9_worked_examples "How many complaints came from Texas?"
+uv run python eval/run.py --dataset sample -a s9_worked_examples --limit 10
+```
+
+On the full data, asking works on any download, but the benchmark scores only the team's snapshot of `data/complaints.csv` (see [Datasets and fingerprints](eval/README.md#datasets-and-fingerprints)).
+
+Pick an architecture with `-a` (or `ARCHITECTURE` for the chat UI; the default is `s2_semantic_layer`). Building one also builds the dbt projects it reads, in order: s9 uses s5's tables, and s5's are built from s1's.
 
 ```bash
 uv run python -m pipeline -a s1_clean_tables                 # build just one
