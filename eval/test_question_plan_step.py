@@ -22,6 +22,7 @@ import architecture
 from architecture import Pipeline
 from architecture.s6_question_plan import context as s6
 from eval import run
+from eval.full_data import needs_full_data
 from pipeline import datasets
 from query import llm, sql_checker
 from query.answer_composer import Answer
@@ -155,6 +156,7 @@ def test_a_breakdown_by_year_is_in_time_order():
     assert years == sorted(years) and min(years) >= 2020
 
 
+@needs_full_data("no company in the sample has 500 complaints")
 def test_companies_ranked_by_a_share_need_500_complaints():
     part = read("Which company has the lowest timely response rate?", kind="breakdown", by="company",
                 measure="timely_response_rate", order="least")
@@ -162,6 +164,7 @@ def test_companies_ranked_by_a_share_need_500_complaints():
     assert complaints >= 500
 
 
+@needs_full_data("company_severity ranks only companies with 500 complaints, and none in the sample has them")
 def test_the_worst_companies_come_from_the_ready_ranking():
     part = read("Which mortgage companies are the worst?", kind="worst_companies", product="Mortgage")
     expected = rows("SELECT product, company_name, high_pct, medium_pct, complaints FROM company_severity "
