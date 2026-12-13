@@ -1,0 +1,8 @@
+# s0: the baseline every other architecture is compared with.
+title: Baseline - raw schema only
+author: Mrunal Shah
+summary: >
+  The data is untouched (raw_complaints, every column text, original CSV names) and the
+  LLM is told only that table's schema: column names and types, nothing else. No
+  cleaning, no descriptions, no metrics.
+tables: raw

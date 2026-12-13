@@ -1,0 +1,10 @@
+# s2: Mark's full design: s1's clean tables plus the semantic layer in the prompt.
+title: Clean star schema + semantic layer
+author: Mark Wagh
+summary: >
+  The same tables as s1 (it builds none of its own), plus everything in s1's
+  semantic_layer.yml: table and column descriptions, every allowed value of each category
+  column, example values, 15 business metrics as fixed SQL, and a glossary of business
+  terms. The difference from s1 is the value of the semantic layer alone.
+tables: s1_clean_tables
+builds_on: s1_clean_tables

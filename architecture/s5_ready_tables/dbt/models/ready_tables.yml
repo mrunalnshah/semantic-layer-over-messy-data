@@ -1,0 +1,99 @@
+# What s5 adds to the semantic layer: the new columns of fct_complaints and the two
+# ranking tables. ../context.py adds these to s1's semantic layer
+# (architecture/s1_clean_tables/dbt/models/semantic_layer.yml), which documents
+# everything else, and the context shows both the same way as s2 to s4.
+# Every rule comes from definitions/terms.yaml, never from benchmark questions.
+version: 2
+
+models:
+  - name: fct_complaints
+    description: s1's complaints, plus each complaint's severity and one yes/no column per time word.
+    columns:
+      - name: severity_tier
+        description: >
+          How serious the complaint is, from its Issue and Sub-issue as filed (the decided
+          severity table). 'high' = a serious complaint.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['high', 'medium', 'low']
+      - name: severity_rule
+        description: The severity table's reason group. 'fraud_scam' = a scam.
+        config:
+          meta:
+            examples: ['fraud_scam', 'identity_theft', 'unauthorized_transaction', 'report_error']
+        data_tests: [not_null]
+      - name: in_last_3_years
+        description: Received in the 3 years up to the data's last day.
+        data_tests: [not_null]
+      - name: in_last_12_months
+        description: Received in the 12 months up to the data's last day ("recently").
+        data_tests: [not_null]
+      - name: in_last_year
+        description: Received in the calendar year before the one the data ends in ("last year").
+        data_tests: [not_null]
+      - name: in_this_year
+        description: Received in the calendar year the data ends in, up to its last day ("this year").
+        data_tests: [not_null]
+      - name: in_last_month
+        description: Received in the last whole calendar month before the data's last day ("last month").
+        data_tests: [not_null]
+      - name: in_same_period_last_year
+        description: >
+          Received last year, up to the same day of the year as the data's last day ("the same
+          period last year").
+        data_tests: [not_null]
+
+  - name: company_severity
+    description: >
+      Ready ranking of companies by their share of serious complaints, one row per time
+      window, product and company with at least 500 complaints there. Rank 1 is the worst
+      (worst_rank) or the safest (safest_rank) within the same time_window and product.
+    columns:
+      - name: time_window
+        description: >
+          The time the shares cover: 'last 3 years', 'last 12 months', 'last year', 'this year',
+          'last month', 'same period last year', or one calendar year ('2024').
+        config:
+          meta:
+            examples: ['last 3 years', 'last 12 months', 'last year', '2024']
+        data_tests: [not_null]
+      - name: product
+        description: The product (dim_product.product); NULL = all products together.
+      - name: company_name
+        description: The company, as in dim_company.company_name.
+        data_tests: [not_null]
+      - name: complaints
+        description: The company's complaints in this time window and product.
+      - name: high_pct
+        description: Percent (0 to 100) of those complaints that are serious (severity tier 'high').
+      - name: medium_pct
+        description: Percent (0 to 100) that are of medium severity; breaks ties in high_pct.
+      - name: worst_rank
+        description: 1 = the highest share of serious complaints in this time_window and product.
+      - name: safest_rank
+        description: 1 = the lowest share of serious complaints in this time_window and product.
+      - name: top_product
+        description: >
+          True for the 4 products a ranking uses when the question names no product: the most
+          complaints in the window, among products with at least 1% serious complaints.
+
+  - name: serious_issues
+    description: >
+      Ready ranking of the serious (tier 'high') Issue and Sub-issue pairs, as filed, by how
+      many complaints name them, per time window and product.
+    columns:
+      - name: time_window
+        description: The same time windows as company_severity.time_window.
+        data_tests: [not_null]
+      - name: product
+        description: The product (dim_product.product); NULL = all products together.
+      - name: issue
+        description: The Issue as the consumer filed it.
+      - name: sub_issue
+        description: The Sub-issue as filed (NULL when there was none).
+      - name: complaints
+        description: How many complaints filed this pair in this time window and product.
+      - name: rank
+        description: 1 = the serious pair filed most often in this time_window and product.

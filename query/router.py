@@ -7,7 +7,8 @@ Two paths:
 
 The LLM makes the call (llm.classify), because "is this about the data?" is a judgment
 about meaning, not keywords. Only an empty message is decided without it. The router is
-the same in every setup, so it doesn't bias the comparison between them.
+the same for every architecture, and the benchmark skips it (every case is a data
+question), so it can't bias the comparison between them.
 """
 
 from query import llm
@@ -16,8 +17,8 @@ SQL = "sql"
 OUT_OF_SCOPE = "out_of_scope"
 
 
-def route(question: str) -> str:
+def route(question: str, model: str | None = None) -> str:
     """Returns SQL or OUT_OF_SCOPE for `question`. Raises if Ollama isn't running."""
     if not question.strip():
         return OUT_OF_SCOPE
-    return SQL if llm.classify(question) == "data" else OUT_OF_SCOPE
+    return SQL if llm.classify(question, model) == "data" else OUT_OF_SCOPE

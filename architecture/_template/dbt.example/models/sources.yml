@@ -1,0 +1,8 @@
+# The raw data, exactly as pipeline/load.py loaded it. Read it; never change it.
+version: 2
+
+sources:
+  - name: raw
+    schema: main
+    tables:
+      - name: raw_complaints

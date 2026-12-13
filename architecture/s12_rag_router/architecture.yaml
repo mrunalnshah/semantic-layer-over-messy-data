@@ -1,0 +1,18 @@
+# s12: s11 with a router: each part goes to SQL (s10's path) or to RAG (s11's profiles).
+title: Router between SQL and RAG
+author: Mark Wagh
+summary: >
+  s11, with a router in place of RAG for everything. After the plan, one LLM call routes
+  each part: "sql" for an exact count, share, list or ranking (s10's path: code's SQL on
+  the ready tables, checks, answer check); "rag" for a part that asks to describe,
+  summarize, explain or judge (s11's complaint profiles in Qdrant); "none" for what the
+  data can't answer. Code holds the routes to the plan's scope, and an in-scope part the
+  profiles can't answer falls back to SQL. The difference from s11 is the router.
+tables: s5_ready_tables
+builds_on: s11_complaint_rag
+pipeline:
+  repair: 1
+  plan: true
+  checks: true
+  verify: true
+  rag: routed

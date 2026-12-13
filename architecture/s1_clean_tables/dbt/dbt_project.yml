@@ -1,0 +1,33 @@
+# dbt project: turns raw_complaints into a clean star schema and holds the semantic layer.
+#
+#   raw_complaints (source, all text)          loaded by pipeline/load.py
+#     -> stg_complaints        (view)          staging: names, types, blanks, ZIP, state, tags
+#     -> int_complaints_mapped (view)          old product/sub-product/issue names -> current ones
+#     -> fct_complaints + dim_company, dim_product, dim_issue, dim_location   (tables)
+#
+# Everything builds into this architecture's own DuckDB schema (s1_clean_tables),
+# next to the untouched raw_complaints in main. The marts and their meaning (descriptions,
+# allowed values, metrics) are documented in models/semantic_layer.yml, which
+# ../semantic_layer.py reads for the context.
+#
+# Build from the project root (seeds + models + tests, then the semantic layer check):
+#   uv run python -m pipeline --architecture s1_clean_tables
+name: cfpb
+version: "1.0.0"
+profile: cfpb
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+
+models:
+  cfpb:
+    staging:
+      +materialized: view      # cheap to rebuild, always reflects raw_complaints
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table     # what the LLM queries: stored, so queries are fast
+
+seeds:
+  cfpb:
+    +quote_columns: false      # seed column names are plain snake_case

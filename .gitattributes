@@ -1,0 +1,5 @@
+# data/sample.csv is data, not text: pipeline/load.py fingerprints its exact bytes, and
+# eval/answers/sample.json is frozen against that fingerprint. Without this line, git
+# would give Windows clones CRLF line endings and other clones LF: two fingerprints for
+# the same rows, and the benchmark would refuse the frozen answers on one of them.
+data/sample.csv -text

@@ -1,0 +1,15 @@
+# s4: s3 plus the approved meaning of each vague word the question uses.
+title: Definitions of vague words
+author: Mrunal Shah
+summary: >
+  s3, plus the approved definitions (definitions/terms.yaml). Code finds the defined words
+  in the question, such as "last year", "serious" or "the safest", and the prompt gets
+  each one's approved meaning with SQL for the clean tables. When a word needs the
+  severity rating, the prompt also shows that table, and the SQL may read it. A question
+  without a defined word gets s3's context. The difference from s3 is the value of the
+  definitions alone.
+tables: s1_clean_tables
+builds_on: s3_sql_repair
+definitions: true
+pipeline:
+  repair: 1

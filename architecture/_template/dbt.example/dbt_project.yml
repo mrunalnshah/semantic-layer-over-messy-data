@@ -1,0 +1,14 @@
+# Your dbt project (rename this folder to dbt/ and set tables: self in architecture.yaml).
+# It builds into a DuckDB schema named after your architecture folder, next to the
+# untouched main.raw_complaints. Build it through the pipeline, which supplies the profile:
+#   uv run python -m pipeline --architecture sN_short_name --dataset sample
+name: my_architecture
+version: "1.0.0"
+profile: cfpb            # the shared architecture/profiles.yml; don't add your own
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+
+models:
+  my_architecture:
+    +materialized: table   # what the LLM queries: stored, so queries on 19M rows are fast

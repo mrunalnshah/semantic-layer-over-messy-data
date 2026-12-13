@@ -1,0 +1,11 @@
+# s1: Mark's cleaning and modeling, without the semantic layer's meaning.
+title: Clean star schema (names and keys only)
+author: Mark Wagh
+summary: >
+  dbt cleans the raw data (types, blanks, state and ZIP fixes, boolean flags), maps
+  product, sub-product and issue names renamed in 2017 and 2023 to CFPB's current ones,
+  and models a star schema: fct_complaints plus dim_company, dim_product, dim_issue and
+  dim_location. The LLM sees those five tables' names, types and keys, but no
+  descriptions, allowed values, metrics or glossary.
+tables: self
+builds_on: s0_raw_schema

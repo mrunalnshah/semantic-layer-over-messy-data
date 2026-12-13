@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: s1
+    description: s1's clean star schema (architecture/s1_clean_tables), built first.
+    schema: s1_clean_tables
+    tables:
+      - name: fct_complaints
+      - name: int_complaints_mapped
+        description: Each complaint with its Issue and Sub-issue as filed (issue_raw, sub_issue).
+      - name: dim_company
+      - name: dim_product
+      - name: dim_issue
+      - name: dim_location
+  - name: definitions
+    description: The decided definitions (definitions/*.csv), loaded by the pipeline.
+    schema: definitions
+    tables:
+      - name: issue_severity

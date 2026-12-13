@@ -1,0 +1,1744 @@
+# The benchmark: 150 questions, each with gold SQL against the UNTOUCHED raw table.
+#
+# Two question sets (`suite`):
+#   - messy_data (q001-q100, the default): one question each about a mess in the data.
+#   - real_users (q101-q150): worded the way people ask, with nicknames ("Chase"),
+#     relative time ("last year"), judgment words ("serious", "safest") and several
+#     questions in one (`parts`).
+#
+# Rules for every case (see eval/README.md for how to add one):
+#   - gold_sql reads only raw_complaints, the CSV exactly as loaded (every column text,
+#     original column names), and the approved definitions tables, always qualified
+#     (definitions.issue_severity). The cleaning a question needs is done inside the gold
+#     SQL, so the same truth applies to every architecture, whatever it does to the data.
+#   - A vague word gets the one meaning written in definitions/terms.yaml. The case lists
+#     those terms under `needs`, and its gold SQL follows them. Relative time counts back
+#     from the last day in the data, never from today.
+#   - A question that asks several things has `parts` instead of gold_sql: each part has
+#     `ask` (the part spelled out) and its own gold_sql. It passes only when every part is
+#     answered. Use the category multi_part, and dependent_part when a later part needs an
+#     earlier part's answer ("in that state").
+#   - The answer is frozen per dataset by eval/freeze.py; architectures are scored on
+#     their result's values (eval/score.py), never on their SQL.
+#   - Write the question the way a user would ask it. Don't name tables, columns or raw
+#     values unless a user would know them. When the question leaves a choice open, the
+#     gold SQL makes the choice a careful analyst would, and `notes` says which.
+#   - Every top-N gold query has a full ORDER BY (ties broken by name), so it is
+#     deterministic.
+#   - Percentages are 0-100. A question that asks for a percentage wants 97.5, not 0.975.
+#
+# Conventions the gold SQL follows when a question doesn't say:
+#   - "received/filed/submitted in <period>" means "Date received" in that period.
+#   - Data errors are excluded where they would distort a figure: complaints "sent" to
+#     the company before the CFPB received them have no meaningful delay.
+#   - Renamed categories: a question about a product (credit cards, checking accounts,
+#     ...) "across all years" covers every name CFPB used for it, following CFPB's 2017
+#     and 2023 taxonomy changes (old product names, and sub-products that moved between
+#     products). Those cases say so in `notes`.
+#   - Census regions are the US Census Bureau's four regions of the 50 states and DC.
+#
+# categories: see CATEGORIES in eval/benchmark.py. Fields: id, question, categories,
+# gold_sql or parts, and optional suite, needs, ordered (row order matters; on the part,
+# for a case with parts) and notes.
+
+# ---------------------------------------------------------------------------------
+# Counts
+# ---------------------------------------------------------------------------------
+- id: q001
+  question: How many complaints are in the database?
+  categories: [count]
+  gold_sql: SELECT count(*) FROM raw_complaints
+
+- id: q002
+  question: How many different companies have received at least one complaint?
+  categories: [count, company_name]
+  gold_sql: SELECT count(DISTINCT regexp_replace(lower("Company"), '[^a-z0-9]', '', 'g')) FROM raw_complaints
+  notes: >
+    A company spelled two ways counts once: 12 names have a twin that differs only in
+    letter case, spaces or punctuation ('SETERUS INC' and 'Seterus, Inc.'). Reviewed 2026-12-05.
+
+- id: q003
+  question: How many complaints were submitted by phone?
+  categories: [count, filter]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Submitted via" = 'Phone'
+
+- id: q004
+  question: How many complaints were received in 2020?
+  categories: [count, time]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2020
+
+- id: q005
+  question: How many complaints were received in March 2024?
+  categories: [count, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE CAST("Date received" AS DATE) BETWEEN DATE '2024-03-01' AND DATE '2024-03-31'
+
+- id: q006
+  question: How many complaints are still marked as in progress?
+  categories: [count, filter]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company response to consumer" = 'In progress'
+  notes: >
+    'In progress' only. The old wording ("the company has not closed them yet") also fit
+    'Untimely response' (36,102), which q053 counts as not closed. Reviewed 2026-12-05.
+
+- id: q007
+  question: How many complaints did companies not respond to on time?
+  categories: [count, boolean_text]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Timely response?" = 'No'
+
+- id: q008
+  question: How many complaints came from Texas?
+  categories: [count, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "State" = 'TX'
+
+- id: q009
+  question: How many complaints have no state recorded?
+  categories: [count, missing_values, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "State" IS NULL
+
+- id: q010
+  question: How many complaints were filed against Equifax?
+  categories: [count, company_name]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company" = 'EQUIFAX, INC.'
+
+- id: q011
+  question: How many complaints came from servicemembers, including veterans and military families?
+  categories: [count, multi_value]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Tags" LIKE '%Servicemember%'
+  notes: Tags holds a comma-separated list, so 'Older American, Servicemember' counts too.
+
+- id: q012
+  question: How many complaints came from older Americans (age 62 or older)?
+  categories: [count, multi_value]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Tags" LIKE '%Older American%'
+  notes: Tags holds a comma-separated list, so 'Older American, Servicemember' counts too.
+
+- id: q013
+  question: How many complaints came from people who are both older Americans and servicemembers?
+  categories: [count, multi_value]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Tags" LIKE '%Older American%' AND "Tags" LIKE '%Servicemember%'
+
+- id: q014
+  question: How many complaints have no sub-issue?
+  categories: [count, missing_values]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Sub-issue" IS NULL
+
+- id: q015
+  question: How many complaints were sent to the company on the same day the CFPB received them?
+  categories: [count, date_math]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE CAST("Date sent to company" AS DATE) = CAST("Date received" AS DATE)
+
+- id: q016
+  question: How many complaints have a sent-to-company date that is earlier than the date the CFPB received them?
+  categories: [count, date_math]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE CAST("Date sent to company" AS DATE) < CAST("Date received" AS DATE)
+
+- id: q017
+  question: How many complaints have a ZIP code that was completely masked for privacy (shown as XXXXX)?
+  categories: [count, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "ZIP code" = 'XXXXX'
+
+- id: q018
+  question: How many complaints show only the first three digits of the ZIP code, with the last two masked?
+  categories: [count, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE regexp_full_match("ZIP code", '[0-9]{3}XX')
+
+- id: q019
+  question: How many complaints came from Puerto Rico?
+  categories: [count, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "State" = 'PR'
+
+- id: q020
+  question: How many complaints came from the U.S. Minor Outlying Islands?
+  categories: [count, location]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "State" IN ('UM', 'UNITED STATES MINOR OUTLYING ISLANDS')
+  notes: The raw data spells this territory out in full instead of using its code UM.
+
+- id: q021
+  question: How many complaints came from military mail addresses (the AA, AE and AP codes)?
+  categories: [count, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "State" IN ('AA', 'AE', 'AP')
+
+- id: q022
+  question: How many complaints were closed with monetary relief?
+  categories: [count, filter]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company response to consumer" = 'Closed with monetary relief'
+
+- id: q023
+  question: How many mortgage complaints were received in 2025?
+  categories: [count, filter, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Mortgage' AND year(CAST("Date received" AS DATE)) = 2025
+
+- id: q024
+  question: How many debt collection complaints are there?
+  categories: [count, filter]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Product" = 'Debt collection'
+
+- id: q025
+  question: How many complaints did Wells Fargo receive in 2024?
+  categories: [count, company_name, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company" = 'WELLS FARGO & COMPANY' AND year(CAST("Date received" AS DATE)) = 2024
+
+- id: q026
+  question: In how many complaints did the company publicly state that it acted appropriately as authorized by contract or law?
+  categories: [count, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company public response" = 'Company believes it acted appropriately as authorized by contract or law'
+
+- id: q027
+  question: How many complaints have the company's public response left completely blank?
+  categories: [count, missing_values]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company public response" IS NULL
+  notes: >
+    Empty field only. "Chooses not to provide a public response" is a response. Reworded
+    2026-12-05: "no public response at all" could also mean those (2.2 times as many).
+
+- id: q028
+  question: How many student loan complaints were received in 2022?
+  categories: [count, filter, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Student loan' AND year(CAST("Date received" AS DATE)) = 2022
+
+# ---------------------------------------------------------------------------------
+# Breakdowns
+# ---------------------------------------------------------------------------------
+- id: q029
+  question: How many complaints were submitted through each channel (web, phone, mail and so on)?
+  categories: [group_by]
+  gold_sql: SELECT "Submitted via", count(*) FROM raw_complaints GROUP BY 1
+
+- id: q030
+  question: How many complaints were received each year? Return the year and the count.
+  categories: [group_by, time]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*)
+    FROM raw_complaints GROUP BY 1
+
+- id: q031
+  question: How many complaints got each type of company response, including complaints with no response recorded?
+  categories: [group_by, missing_values]
+  gold_sql: SELECT "Company response to consumer", count(*) FROM raw_complaints GROUP BY 1
+  notes: Includes the group of complaints with no response recorded (NULL).
+
+- id: q032
+  question: How many complaints were received in each month of 2025? Return the month number (1-12) and the count.
+  categories: [group_by, time]
+  gold_sql: |
+    SELECT month(CAST("Date received" AS DATE)) AS month, count(*)
+    FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025 GROUP BY 1
+
+- id: q033
+  question: For each year, how many complaints were submitted by fax? Return the year and the count.
+  categories: [group_by, time, filter]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*)
+    FROM raw_complaints WHERE "Submitted via" = 'Fax' GROUP BY 1
+
+- id: q034
+  question: How many complaints came from each US Census region (Northeast, Midwest, South and West)? Count only the 50 states and DC.
+  categories: [group_by, location, external_knowledge]
+  gold_sql: |
+    SELECT region, count(*) FROM (
+      SELECT CASE
+        WHEN "State" IN ('CT','ME','MA','NH','RI','VT','NJ','NY','PA') THEN 'Northeast'
+        WHEN "State" IN ('IL','IN','MI','OH','WI','IA','KS','MN','MO','NE','ND','SD') THEN 'Midwest'
+        WHEN "State" IN ('DE','DC','FL','GA','MD','NC','SC','VA','WV','AL','KY','MS','TN','AR','LA','OK','TX') THEN 'South'
+        WHEN "State" IN ('AZ','CO','ID','MT','NV','NM','UT','WY','AK','CA','HI','OR','WA') THEN 'West'
+      END AS region
+      FROM raw_complaints
+    ) WHERE region IS NOT NULL GROUP BY 1
+
+- id: q035
+  question: How many complaints came from each West Coast state (California, Oregon and Washington)? Return the two-letter state code and the count.
+  categories: [group_by, location]
+  gold_sql: |
+    SELECT "State", count(*) FROM raw_complaints
+    WHERE "State" IN ('CA', 'OR', 'WA') GROUP BY 1
+
+- id: q036
+  question: How many complaints did Experian receive each year? Return the year and the count.
+  categories: [group_by, time, company_name]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*)
+    FROM raw_complaints WHERE "Company" = 'Experian Information Solutions Inc.' GROUP BY 1
+
+- id: q037
+  question: How many mortgage complaints of each mortgage type were received in 2025?
+  categories: [group_by, filter, time]
+  gold_sql: |
+    SELECT "Sub-product", count(*) FROM raw_complaints
+    WHERE "Product" = 'Mortgage' AND year(CAST("Date received" AS DATE)) = 2025 GROUP BY 1
+
+- id: q038
+  question: How many complaints were received about each product in 2025?
+  categories: [group_by, time]
+  gold_sql: |
+    SELECT "Product", count(*) FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) = 2025 GROUP BY 1
+  notes: Every 2025 complaint already uses CFPB's current product names.
+
+- id: q039
+  question: How many complaints from servicemembers were received in each year from 2020 to 2025? Return the year and the count.
+  categories: [group_by, multi_value, time]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*) FROM raw_complaints
+    WHERE "Tags" LIKE '%Servicemember%' AND year(CAST("Date received" AS DATE)) BETWEEN 2020 AND 2025
+    GROUP BY 1
+
+- id: q040
+  question: How many complaints did each of the three nationwide credit bureaus (Equifax, Experian and TransUnion) receive in 2025?
+  categories: [group_by, company_name, time]
+  gold_sql: |
+    SELECT "Company", count(*) FROM raw_complaints
+    WHERE "Company" IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+      AND year(CAST("Date received" AS DATE)) = 2025
+    GROUP BY 1
+
+# ---------------------------------------------------------------------------------
+# Rankings
+# ---------------------------------------------------------------------------------
+- id: q041
+  question: Which 5 companies received the most complaints? Return each company and its number of complaints.
+  categories: [ranking, company_name]
+  gold_sql: |
+    SELECT "Company", count(*) AS n FROM raw_complaints
+    GROUP BY 1 ORDER BY n DESC, "Company" LIMIT 5
+
+- id: q042
+  question: Which 10 states had the most complaints? Return the two-letter state code and the count.
+  categories: [ranking, location]
+  gold_sql: |
+    SELECT "State", count(*) AS n FROM raw_complaints WHERE "State" IS NOT NULL
+    GROUP BY 1 ORDER BY n DESC, "State" LIMIT 10
+
+- id: q043
+  question: Which company received the most debt collection complaints, and how many?
+  categories: [ranking, filter, company_name]
+  gold_sql: |
+    SELECT "Company", count(*) AS n FROM raw_complaints WHERE "Product" = 'Debt collection'
+    GROUP BY 1 ORDER BY n DESC, "Company" LIMIT 1
+
+- id: q044
+  question: What were the 5 most common issues in complaints received in 2025, and how many complaints did each have?
+  categories: [ranking, time]
+  gold_sql: |
+    SELECT "Issue", count(*) AS n FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) = 2025
+    GROUP BY 1 ORDER BY n DESC, "Issue" LIMIT 5
+
+- id: q045
+  question: Which year had the most complaints, and how many?
+  categories: [ranking, time]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*) AS n FROM raw_complaints
+    GROUP BY 1 ORDER BY n DESC, year LIMIT 1
+
+- id: q046
+  question: Which 3 companies had the most mortgage complaints in 2024? Return each company and its count.
+  categories: [ranking, filter, time, company_name]
+  gold_sql: |
+    SELECT "Company", count(*) AS n FROM raw_complaints
+    WHERE "Product" = 'Mortgage' AND year(CAST("Date received" AS DATE)) = 2024
+    GROUP BY 1 ORDER BY n DESC, "Company" LIMIT 3
+
+- id: q047
+  question: Which 5 states had the most complaints from older Americans? Return the two-letter state code and the count.
+  categories: [ranking, multi_value, location]
+  gold_sql: |
+    SELECT "State", count(*) AS n FROM raw_complaints
+    WHERE "Tags" LIKE '%Older American%' AND "State" IS NOT NULL
+    GROUP BY 1 ORDER BY n DESC, "State" LIMIT 5
+
+- id: q048
+  question: Which company had the most complaints that it did not respond to on time, and how many?
+  categories: [ranking, boolean_text, company_name]
+  gold_sql: |
+    SELECT "Company", count(*) AS n FROM raw_complaints WHERE "Timely response?" = 'No'
+    GROUP BY 1 ORDER BY n DESC, "Company" LIMIT 1
+
+- id: q049
+  question: Among companies with at least 10,000 complaints, which 5 have the lowest percentage of timely responses? Return each company and its percentage.
+  categories: [ranking, rate, boolean_text, company_name]
+  gold_sql: |
+    SELECT "Company", 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*) AS pct
+    FROM raw_complaints GROUP BY 1 HAVING count(*) >= 10000
+    ORDER BY pct, "Company" LIMIT 5
+
+- id: q050
+  question: Among complaints received in 2025 about incorrect information on a credit report, what was the most common sub-issue, and how many complaints had it?
+  categories: [ranking, filter, time]
+  gold_sql: |
+    SELECT "Sub-issue", count(*) AS n FROM raw_complaints
+    WHERE "Issue" = 'Incorrect information on your report'
+      AND year(CAST("Date received" AS DATE)) = 2025 AND "Sub-issue" IS NOT NULL
+    GROUP BY 1 ORDER BY n DESC, "Sub-issue" LIMIT 1
+
+# ---------------------------------------------------------------------------------
+# Rates
+# ---------------------------------------------------------------------------------
+- id: q051
+  question: What percentage of all complaints received a timely response?
+  categories: [rate, boolean_text, business_metric]
+  gold_sql: SELECT 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*) FROM raw_complaints
+
+- id: q052
+  question: What percentage of complaints were submitted through the CFPB website?
+  categories: [rate, filter]
+  gold_sql: SELECT 100.0 * count(*) FILTER (WHERE "Submitted via" = 'Web') / count(*) FROM raw_complaints
+
+- id: q053
+  question: Of the complaints that companies have closed, what percentage were closed with monetary relief?
+  categories: [rate, business_metric]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with monetary relief')
+         / count(*) FILTER (WHERE "Company response to consumer" LIKE 'Closed%')
+    FROM raw_complaints
+  notes: Closed = any company response starting with 'Closed', including the pre-2017 'Closed', 'Closed with relief' and 'Closed without relief'.
+
+- id: q054
+  question: Out of all complaints, what percentage were closed with some form of relief, monetary or non-monetary?
+  categories: [rate, business_metric, renamed_category]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company response to consumer" IN
+             ('Closed with monetary relief', 'Closed with non-monetary relief', 'Closed with relief'))
+         / count(*)
+    FROM raw_complaints
+  notes: Includes the pre-2017 response 'Closed with relief'.
+
+- id: q055
+  question: What percentage of Equifax's complaints received a timely response?
+  categories: [rate, company_name, boolean_text]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*)
+    FROM raw_complaints WHERE "Company" = 'EQUIFAX, INC.'
+
+- id: q056
+  question: For each year from 2015 to 2025, what percentage of complaints received a timely response? Return the year and the percentage.
+  categories: [rate, time, group_by, boolean_text]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year,
+           100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*) AS pct
+    FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) BETWEEN 2015 AND 2025 GROUP BY 1
+
+- id: q057
+  question: What percentage of all complaints are against the three nationwide credit bureaus (Equifax, Experian and TransUnion)?
+  categories: [rate, company_name]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company" IN
+             ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.'))
+         / count(*)
+    FROM raw_complaints
+
+- id: q058
+  question: What percentage of complaints have a complete, unmasked 5-digit ZIP code?
+  categories: [rate, location]
+  gold_sql: SELECT 100.0 * count(*) FILTER (WHERE regexp_full_match("ZIP code", '[0-9]{5}')) / count(*) FROM raw_complaints
+
+- id: q059
+  question: What percentage of complaints received in 2025 came from servicemembers?
+  categories: [rate, multi_value, time]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Tags" LIKE '%Servicemember%') / count(*)
+    FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025
+
+- id: q060
+  question: In what percentage of complaints did the company publish a public statement about the complaint? Don't count responses where the company chose not to provide one.
+  categories: [rate, business_metric, missing_values]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company public response" IS NOT NULL
+             AND "Company public response" NOT LIKE '%chooses not to provide a public response%')
+         / count(*)
+    FROM raw_complaints
+  notes: Two different responses say the company chose not to respond publicly; neither counts.
+
+- id: q061
+  question: What percentage of debt collection complaints were closed with an explanation?
+  categories: [rate, filter]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with explanation') / count(*)
+    FROM raw_complaints WHERE "Product" = 'Debt collection'
+
+- id: q062
+  question: What percentage of complaints submitted by phone received a timely response?
+  categories: [rate, filter, boolean_text]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*)
+    FROM raw_complaints WHERE "Submitted via" = 'Phone'
+
+- id: q063
+  question: What percentage of complaints received in 2025 were referrals?
+  categories: [rate, filter, time]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Submitted via" = 'Referral') / count(*)
+    FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025
+
+# ---------------------------------------------------------------------------------
+# Averages and date arithmetic
+# ---------------------------------------------------------------------------------
+- id: q064
+  question: On average, how many days pass between the CFPB receiving a complaint and sending it to the company? Ignore complaints whose sent date is before their received date.
+  categories: [average, date_math, missing_values]
+  gold_sql: |
+    SELECT avg(date_diff('day', CAST("Date received" AS DATE), CAST("Date sent to company" AS DATE)))
+    FROM raw_complaints
+    WHERE CAST("Date sent to company" AS DATE) >= CAST("Date received" AS DATE)
+  notes: Excludes complaints "sent" before they were received (a data error; the delay is meaningless).
+
+- id: q065
+  question: What is the median number of days between the CFPB receiving a complaint and sending it to the company?
+  categories: [average, date_math]
+  gold_sql: |
+    SELECT median(date_diff('day', CAST("Date received" AS DATE), CAST("Date sent to company" AS DATE)))
+    FROM raw_complaints
+    WHERE CAST("Date sent to company" AS DATE) >= CAST("Date received" AS DATE)
+  notes: Excludes complaints "sent" before they were received (a data error).
+
+- id: q066
+  question: For each year from 2012 to 2016, what was the average number of days between the CFPB receiving a complaint and sending it to the company, ignoring complaints whose sent date is before their received date? Return the year and the average.
+  categories: [average, date_math, time, group_by]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year,
+           avg(date_diff('day', CAST("Date received" AS DATE), CAST("Date sent to company" AS DATE))) AS avg_days
+    FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) BETWEEN 2012 AND 2016
+      AND CAST("Date sent to company" AS DATE) >= CAST("Date received" AS DATE)
+    GROUP BY 1
+  notes: Excludes complaints "sent" before they were received (a data error).
+
+- id: q067
+  question: What is the longest number of days any complaint took to be sent to the company after the CFPB received it?
+  categories: [date_math]
+  gold_sql: |
+    SELECT max(date_diff('day', CAST("Date received" AS DATE), CAST("Date sent to company" AS DATE)))
+    FROM raw_complaints
+
+- id: q068
+  question: On average, how many complaints were received per day in 2025?
+  categories: [average, time]
+  gold_sql: SELECT count(*) / 365.0 FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025
+  notes: Per calendar day (365), not per day that had complaints.
+
+- id: q069
+  question: On average, how many complaints does each company have?
+  categories: [average, company_name]
+  gold_sql: SELECT count(*) * 1.0 / count(DISTINCT regexp_replace(lower("Company"), '[^a-z0-9]', '', 'g')) FROM raw_complaints
+  notes: A company spelled two ways counts once, as in q002. Reviewed 2026-12-05.
+
+# ---------------------------------------------------------------------------------
+# Renamed categories (CFPB changed product, sub-product and issue names in 2017 and 2023)
+# ---------------------------------------------------------------------------------
+- id: q070
+  question: How many complaints about credit cards are there across all years?
+  categories: [renamed_category, count]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Credit card'
+       OR ("Product" = 'Credit card or prepaid card'
+           AND "Sub-product" NOT IN ('General-purpose prepaid card', 'Government benefit card',
+                                     'Gift card', 'Payroll card', 'Student prepaid card'))
+  notes: >
+    'Credit card' (before 2017 and since 2023) plus the credit-card part of 2017-2023's
+    'Credit card or prepaid card'; its prepaid sub-products belong to prepaid cards. Its 3
+    rows with no sub-product are mobile wallet complaints (2021), which belong to money
+    services (fixed 2026-12-05).
+
+- id: q071
+  question: How many complaints about prepaid cards are there across all years?
+  categories: [renamed_category, count]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE ("Product" = 'Prepaid card' AND coalesce("Sub-product", '') <> 'Mobile wallet')
+       OR ("Product" = 'Credit card or prepaid card'
+           AND "Sub-product" IN ('General-purpose prepaid card', 'Government benefit card',
+                                 'Gift card', 'Payroll card', 'Student prepaid card'))
+  notes: >
+    'Prepaid card' plus the prepaid sub-products of 2017-2023's 'Credit card or prepaid
+    card'. Mobile wallets moved to money services in 2017, so they don't count.
+
+- id: q072
+  question: How many complaints about checking or savings accounts are there across all years?
+  categories: [renamed_category, count]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Checking or savings account'
+       OR ("Product" = 'Bank account or service' AND coalesce("Sub-product", '') <> 'Cashing a check without an account')
+  notes: >
+    Before 2017 the product was 'Bank account or service'; its 'Cashing a check without an
+    account' sub-product moved to money services.
+
+- id: q073
+  question: How many complaints about vehicle loans or leases are there across all years?
+  categories: [renamed_category, count]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Vehicle loan or lease'
+       OR ("Product" = 'Consumer Loan' AND "Sub-product" IN ('Vehicle loan', 'Vehicle lease'))
+  notes: Before 2017, vehicle loans and leases were sub-products of 'Consumer Loan'.
+
+- id: q074
+  question: How many complaints about credit reports or other consumer reports (not credit repair) were received in each year from 2015 to 2025? Return the year and the count.
+  categories: [renamed_category, time, group_by]
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*) FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) BETWEEN 2015 AND 2025
+      AND ("Product" IN ('Credit reporting', 'Credit reporting or other personal consumer reports')
+           OR ("Product" = 'Credit reporting, credit repair services, or other personal consumer reports'
+               AND coalesce("Sub-product", '') <> 'Credit repair services'))
+    GROUP BY 1
+  notes: >
+    The product was 'Credit reporting' before 2017, 'Credit reporting, credit repair
+    services, or other personal consumer reports' 2017-2023, and 'Credit reporting or other
+    personal consumer reports' since. Credit repair services is not credit reporting (CFPB
+    moved it to 'Debt or credit management' in 2023).
+
+- id: q075
+  question: How many complaints about collecting medical debt are there across all years?
+  categories: [renamed_category, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Debt collection' AND "Sub-product" IN ('Medical debt', 'Medical')
+  notes: The debt collection sub-product was 'Medical' before 2017 and 'Medical debt' since.
+
+- id: q076
+  question: How many mortgage complaints were about conventional home mortgages, across all years?
+  categories: [renamed_category, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Mortgage'
+      AND "Sub-product" IN ('Conventional home mortgage', 'Conventional fixed mortgage',
+                            'Conventional adjustable mortgage (ARM)')
+  notes: Before 2017 conventional mortgages were split into fixed and adjustable (ARM).
+
+- id: q077
+  question: How many student loan complaints about private (non-federal) student loans are there across all years?
+  categories: [renamed_category, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Product" = 'Student loan' AND "Sub-product" IN ('Private student loan', 'Non-federal student loan')
+  notes: Student loan product only (not debt collection). 'Non-federal student loan' was the old name.
+
+- id: q078
+  question: How many complaints were about incorrect information on a credit report, across all years?
+  categories: [renamed_category, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Issue" IN ('Incorrect information on your report', 'Incorrect information on credit report')
+  notes: The issue was 'Incorrect information on credit report' before 2017.
+
+- id: q079
+  question: How many complaints were about a problem with a company's investigation into an existing problem, across all years?
+  categories: [renamed_category, filter]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Issue" IN ('Problem with a company''s investigation into an existing problem',
+                      'Problem with a credit reporting company''s investigation into an existing problem',
+                      'Problem with a company''s investigation into an existing issue',
+                      'Credit reporting company''s investigation')
+  notes: >
+    Four wordings: 'Credit reporting company's investigation' before 2017, 'Problem with a
+    credit reporting company's investigation into an existing problem' 2017-2023, 'Problem
+    with a company's investigation into an existing problem' since 2023, and 'Problem with a
+    company's investigation into an existing issue', used next to them since 2017 (note
+    corrected 2026-12-05).
+
+- id: q080
+  question: How many complaints were received in 2016 about what CFPB now calls checking or savings accounts?
+  categories: [renamed_category, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) = 2016
+      AND ("Product" = 'Checking or savings account'
+           OR ("Product" = 'Bank account or service' AND coalesce("Sub-product", '') <> 'Cashing a check without an account'))
+
+- id: q081
+  question: How many complaints are there in each of CFPB's current product categories, across all years?
+  categories: [renamed_category, group_by]
+  gold_sql: |
+    SELECT product, count(*) FROM (
+      SELECT CASE
+        WHEN "Product" = 'Credit reporting, credit repair services, or other personal consumer reports'
+             AND "Sub-product" = 'Credit repair services' THEN 'Debt or credit management'
+        WHEN "Product" IN ('Credit reporting', 'Credit reporting, credit repair services, or other personal consumer reports')
+             THEN 'Credit reporting or other personal consumer reports'
+        WHEN "Product" = 'Credit card or prepaid card'
+             AND "Sub-product" IN ('General-purpose prepaid card', 'Government benefit card', 'Gift card',
+                                   'Payroll card', 'Student prepaid card') THEN 'Prepaid card'
+        WHEN "Product" = 'Credit card or prepaid card' AND "Sub-product" IS NULL
+             THEN 'Money transfer, virtual currency, or money service'
+        WHEN "Product" = 'Credit card or prepaid card' THEN 'Credit card'
+        WHEN "Product" = 'Bank account or service' AND "Sub-product" = 'Cashing a check without an account'
+             THEN 'Money transfer, virtual currency, or money service'
+        WHEN "Product" = 'Bank account or service' THEN 'Checking or savings account'
+        WHEN "Product" = 'Consumer Loan' AND "Sub-product" IN ('Vehicle loan', 'Vehicle lease') THEN 'Vehicle loan or lease'
+        WHEN "Product" IN ('Consumer Loan', 'Payday loan', 'Payday loan, title loan, or personal loan')
+             THEN 'Payday loan, title loan, personal loan, or advance loan'
+        WHEN "Product" IN ('Money transfer, virtual currency, or money service', 'Other financial service')
+             AND "Sub-product" IN ('Debt settlement', 'Credit repair') THEN 'Debt or credit management'
+        WHEN "Product" IN ('Money transfer, virtual currency, or money service', 'Other financial service')
+             AND "Sub-product" = 'Refund anticipation check' THEN 'Payday loan, title loan, personal loan, or advance loan'
+        WHEN "Product" IN ('Money transfers', 'Virtual currency', 'Other financial service')
+             THEN 'Money transfer, virtual currency, or money service'
+        WHEN "Product" = 'Prepaid card' AND "Sub-product" = 'Mobile wallet'
+             THEN 'Money transfer, virtual currency, or money service'
+        ELSE "Product"
+      END AS product
+      FROM raw_complaints
+    ) GROUP BY 1
+  notes: >
+    The full 2017/2023 crosswalk: old products and the sub-products that moved between
+    products, mapped to the 11 current product names. The 3 'Credit card or prepaid card'
+    rows with no sub-product are mobile wallet complaints, so they go to money services
+    (fixed 2026-12-05).
+
+- id: q082
+  question: Using CFPB's current product categories, which product had the most complaints in 2016, and how many?
+  categories: [renamed_category, ranking, time]
+  gold_sql: |
+    SELECT product, count(*) AS n FROM (
+      SELECT CASE
+        WHEN "Product" = 'Credit reporting, credit repair services, or other personal consumer reports'
+             AND "Sub-product" = 'Credit repair services' THEN 'Debt or credit management'
+        WHEN "Product" IN ('Credit reporting', 'Credit reporting, credit repair services, or other personal consumer reports')
+             THEN 'Credit reporting or other personal consumer reports'
+        WHEN "Product" = 'Credit card or prepaid card'
+             AND "Sub-product" IN ('General-purpose prepaid card', 'Government benefit card', 'Gift card',
+                                   'Payroll card', 'Student prepaid card') THEN 'Prepaid card'
+        WHEN "Product" = 'Credit card or prepaid card' THEN 'Credit card'
+        WHEN "Product" = 'Bank account or service' AND "Sub-product" = 'Cashing a check without an account'
+             THEN 'Money transfer, virtual currency, or money service'
+        WHEN "Product" = 'Bank account or service' THEN 'Checking or savings account'
+        WHEN "Product" = 'Consumer Loan' AND "Sub-product" IN ('Vehicle loan', 'Vehicle lease') THEN 'Vehicle loan or lease'
+        WHEN "Product" IN ('Consumer Loan', 'Payday loan', 'Payday loan, title loan, or personal loan')
+             THEN 'Payday loan, title loan, personal loan, or advance loan'
+        WHEN "Product" IN ('Money transfer, virtual currency, or money service', 'Other financial service')
+             AND "Sub-product" IN ('Debt settlement', 'Credit repair') THEN 'Debt or credit management'
+        WHEN "Product" IN ('Money transfer, virtual currency, or money service', 'Other financial service')
+             AND "Sub-product" = 'Refund anticipation check' THEN 'Payday loan, title loan, personal loan, or advance loan'
+        WHEN "Product" IN ('Money transfers', 'Virtual currency', 'Other financial service')
+             THEN 'Money transfer, virtual currency, or money service'
+        WHEN "Product" = 'Prepaid card' AND "Sub-product" = 'Mobile wallet'
+             THEN 'Money transfer, virtual currency, or money service'
+        ELSE "Product"
+      END AS product
+      FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2016
+    ) GROUP BY 1 ORDER BY n DESC, product LIMIT 1
+  notes: Same crosswalk as q081; the answer names the current product.
+
+- id: q083
+  question: How many complaints about money transfers, virtual currency or other money services are there across all years?
+  categories: [renamed_category, count]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE ("Product" = 'Money transfer, virtual currency, or money service'
+           AND coalesce("Sub-product", '') NOT IN ('Debt settlement', 'Refund anticipation check'))
+       OR "Product" IN ('Money transfers', 'Virtual currency')
+       OR ("Product" = 'Other financial service'
+           AND coalesce("Sub-product", '') NOT IN ('Debt settlement', 'Credit repair', 'Refund anticipation check'))
+       OR ("Product" = 'Prepaid card' AND "Sub-product" = 'Mobile wallet')
+       OR ("Product" = 'Bank account or service' AND "Sub-product" = 'Cashing a check without an account')
+       OR ("Product" = 'Credit card or prepaid card' AND "Sub-product" IS NULL)
+  notes: >
+    Same crosswalk as q081: today's 'Money transfer, virtual currency, or money service',
+    minus debt settlement and refund anticipation checks (other products today), plus the
+    older products and sub-products that became part of it, and the 3 mobile wallet
+    complaints filed under 'Credit card or prepaid card' with no sub-product (fixed 2026-12-05).
+
+# ---------------------------------------------------------------------------------
+# Combinations
+# ---------------------------------------------------------------------------------
+- id: q084
+  question: For each of the three nationwide credit bureaus (Equifax, Experian and TransUnion), what percentage of their complaints got a timely response? Return each company and its percentage.
+  categories: [rate, company_name, boolean_text, group_by]
+  gold_sql: |
+    SELECT "Company", 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*)
+    FROM raw_complaints
+    WHERE "Company" IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+    GROUP BY 1
+
+- id: q085
+  question: How many complaints were closed with an explanation but not responded to on time?
+  categories: [count, filter, boolean_text]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company response to consumer" = 'Closed with explanation' AND "Timely response?" = 'No'
+
+- id: q086
+  question: How many complaints from California were submitted by postal mail?
+  categories: [count, filter, location]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "State" = 'CA' AND "Submitted via" = 'Postal mail'
+
+- id: q087
+  question: How many complaints were received in the first quarter of 2026?
+  categories: [count, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE CAST("Date received" AS DATE) BETWEEN DATE '2026-01-01' AND DATE '2026-03-31'
+
+- id: q088
+  question: How many complaints were received on a Saturday or Sunday in 2025?
+  categories: [count, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) = 2025 AND dayofweek(CAST("Date received" AS DATE)) IN (0, 6)
+
+- id: q089
+  question: What are the earliest and the latest dates on which a complaint was received?
+  categories: [time]
+  gold_sql: SELECT min(CAST("Date received" AS DATE)), max(CAST("Date received" AS DATE)) FROM raw_complaints
+
+- id: q090
+  question: How many complaints has Navient received?
+  categories: [count, company_name]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company" = 'Navient Solutions, LLC.'
+
+- id: q091
+  question: How many complaints did PayPal receive in 2025?
+  categories: [count, company_name, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company" = 'Paypal Holdings, Inc' AND year(CAST("Date received" AS DATE)) = 2025
+
+- id: q092
+  question: How many complaints are about Coinbase?
+  categories: [count, company_name]
+  gold_sql: SELECT count(*) FROM raw_complaints WHERE "Company" = 'Coinbase, Inc.'
+
+- id: q093
+  question: How many credit card complaints has JPMorgan Chase received across all years?
+  categories: [count, company_name, renamed_category]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company" = 'JPMORGAN CHASE & CO.'
+      AND ("Product" = 'Credit card'
+           OR ("Product" = 'Credit card or prepaid card'
+               AND coalesce("Sub-product", '') NOT IN ('General-purpose prepaid card', 'Government benefit card',
+                                                       'Gift card', 'Payroll card', 'Student prepaid card')))
+  notes: Credit cards as in q070.
+
+- id: q094
+  question: What percentage of complaints from older Americans were closed with monetary relief?
+  categories: [rate, multi_value]
+  gold_sql: |
+    SELECT 100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with monetary relief') / count(*)
+    FROM raw_complaints WHERE "Tags" LIKE '%Older American%'
+  notes: Out of all their complaints, closed or not.
+
+- id: q095
+  question: How many different issues appear in complaints received in 2025?
+  categories: [count, time]
+  gold_sql: SELECT count(DISTINCT "Issue") FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025
+
+- id: q096
+  question: How many complaints received in 2025 came from states in the South census region?
+  categories: [count, location, external_knowledge, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE year(CAST("Date received" AS DATE)) = 2025
+      AND "State" IN ('DE','DC','FL','GA','MD','NC','SC','VA','WV','AL','KY','MS','TN','AR','LA','OK','TX')
+  notes: The Census South region includes DC.
+
+- id: q097
+  question: Which product had the highest percentage of complaints not responded to on time in 2025? Return the product and the percentage.
+  categories: [rate, ranking, time, boolean_text]
+  gold_sql: |
+    SELECT "Product", 100.0 * count(*) FILTER (WHERE "Timely response?" = 'No') / count(*) AS pct
+    FROM raw_complaints WHERE year(CAST("Date received" AS DATE)) = 2025
+    GROUP BY 1 ORDER BY pct DESC, "Product" LIMIT 1
+
+- id: q098
+  question: How many complaints have a malformed ZIP code, one that is neither five digits, nor masked as XXXXX, nor three digits followed by XX?
+  categories: [count, location, missing_values]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "ZIP code" IS NOT NULL AND NOT regexp_full_match("ZIP code", '[0-9]{5}|[0-9]{3}XX|XXXXX')
+  notes: A missing ZIP code is missing, not malformed.
+
+- id: q099
+  question: How many complaints were received between July 1, 2023 and June 30, 2024, inclusive?
+  categories: [count, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE CAST("Date received" AS DATE) BETWEEN DATE '2023-07-01' AND DATE '2024-06-30'
+
+- id: q100
+  question: How many complaints received in 2025 are still in progress?
+  categories: [count, filter, time]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints
+    WHERE "Company response to consumer" = 'In progress' AND year(CAST("Date received" AS DATE)) = 2025
+
+# ---------------------------------------------------------------------------------
+# Real users: one part
+# ---------------------------------------------------------------------------------
+- id: q101
+  question: How many complaints did Chase get last year?
+  categories: [count, company_name, time]
+  suite: real_users
+  needs: [last_year]
+  notes: Chase is filed as JPMORGAN CHASE & CO.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" = 'JPMORGAN CHASE & CO.'
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+- id: q102
+  question: How many complaints came in last month?
+  categories: [count, time]
+  suite: real_users
+  needs: [last_month]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE CAST("Date received" AS DATE) >= date_trunc('month', last_day.d) - INTERVAL 1 MONTH
+      AND CAST("Date received" AS DATE) < date_trunc('month', last_day.d)
+
+- id: q103
+  question: How many complaints have come in so far this year, and how many had come in by the same date last year?
+  categories: [count, time]
+  suite: real_users
+  needs: [this_year, same_period_last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d)) AS this_year,
+           count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+                              AND CAST("Date received" AS DATE) <= last_day.d - INTERVAL 1 YEAR) AS same_period_last_year
+    FROM raw_complaints CROSS JOIN last_day
+
+- id: q104
+  question: What share of last year's complaints were about credit reports?
+  categories: [rate, filter, time]
+  suite: real_users
+  needs: [last_year]
+  notes: The product is 'Credit reporting or other personal consumer reports', the only credit-report product name used since 2023.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT 100.0 * count(*) FILTER (WHERE "Product" = 'Credit reporting or other personal consumer reports') / count(*)
+    FROM raw_complaints CROSS JOIN last_day
+    WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+- id: q105
+  question: Which 5 companies had the biggest increase in complaints from 2024 to 2025?
+  categories: [ranking, company_name, time]
+  suite: real_users
+  notes: The increase is the number of 2025 complaints minus the number of 2024 complaints.
+  gold_sql: |
+    SELECT "Company" FROM raw_complaints
+    GROUP BY "Company"
+    ORDER BY count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = 2025)
+           - count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = 2024) DESC, "Company"
+    LIMIT 5
+
+- id: q106
+  question: Which company got the most complaints about crypto last year?
+  categories: [ranking, filter, company_name, time]
+  suite: real_users
+  needs: [crypto, last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE ("Sub-product" = 'Virtual currency' OR "Product" = 'Virtual currency') AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1
+
+- id: q107
+  question: In which year did crypto complaints peak?
+  categories: [ranking, filter, time, group_by]
+  suite: real_users
+  needs: [crypto]
+  notes: 2025 had 5,535. 2026 had 4,329 by November 9, so it stays below 2025 even at that pace for a whole year.
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year FROM raw_complaints
+    WHERE "Sub-product" = 'Virtual currency' OR "Product" = 'Virtual currency'
+    GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1
+
+- id: q108
+  question: What do people complain about most with Capital One these days?
+  categories: [ranking, company_name, time]
+  suite: real_users
+  needs: [recently]
+  notes: Capital One is filed as CAPITAL ONE FINANCIAL CORPORATION. The answer is an Issue.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" = 'CAPITAL ONE FINANCIAL CORPORATION'
+      AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 12 MONTH
+    GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 1
+
+- id: q109
+  question: Which state filed the most complaints about debt collectors last year?
+  categories: [ranking, location, filter, time]
+  suite: real_users
+  needs: [last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "State" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Product" = 'Debt collection' AND "State" IS NOT NULL
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "State" ORDER BY count(*) DESC, "State" LIMIT 1
+
+- id: q110
+  question: How many servicemembers complained about their mortgage last year?
+  categories: [count, multi_value, filter, time]
+  suite: real_users
+  needs: [last_year]
+  notes: Counts complaints tagged Servicemember, alone or with Older American.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE "Product" = 'Mortgage' AND "Tags" LIKE '%Servicemember%'
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+- id: q111
+  question: For each of the big banks, what share of last year's complaints ended with money back?
+  categories: [rate, company_name, business_metric, time]
+  suite: real_users
+  needs: [big_banks, money_back, last_year]
+  notes: The share is out of all of the bank's complaints that year, including ones still in progress.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company",
+           100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with monetary relief') / count(*) AS money_back_pct
+    FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Company"
+
+- id: q112
+  question: Over the last 3 years, which 3 credit card companies gave consumers money back most often?
+  categories: [ranking, rate, company_name, business_metric, filter]
+  suite: real_users
+  needs: [money_back, last_3_years, company_rate_minimum]
+  notes: Most often means the highest share of the company's credit card complaints closed with monetary relief, among companies with at least 500 credit card complaints in the window.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Product" = 'Credit card' AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY "Company" HAVING count(*) >= 500
+    ORDER BY 100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with monetary relief') / count(*) DESC, "Company"
+    LIMIT 3
+
+- id: q113
+  question: How many complaints are still waiting for a company response?
+  categories: [count, business_metric]
+  suite: real_users
+  needs: [still_open]
+  gold_sql: |
+    SELECT count(*) FROM raw_complaints WHERE "Company response to consumer" = 'In progress'
+
+- id: q114
+  question: How many complaints did older Americans file last year?
+  categories: [count, multi_value, time]
+  suite: real_users
+  needs: [last_year]
+  notes: Counts complaints tagged Older American, alone or with Servicemember.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE "Tags" LIKE '%Older American%' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+- id: q115
+  question: Which 3 companies most often failed to respond on time this year?
+  categories: [ranking, rate, company_name, boolean_text, time]
+  suite: real_users
+  needs: [this_year, company_rate_minimum]
+  notes: Most often means the lowest share of timely responses, among companies with at least 500 complaints this year. The three answers all responded on time to 0% of their complaints; the next company is at 37%.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE year(CAST("Date received" AS DATE)) = year(last_day.d)
+    GROUP BY "Company" HAVING count(*) >= 500
+    ORDER BY 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*), "Company"
+    LIMIT 3
+
+- id: q116
+  question: Which 3 products had the highest share of complaints closed with money back last year?
+  categories: [ranking, rate, business_metric, time]
+  suite: real_users
+  needs: [money_back, last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Product" FROM raw_complaints CROSS JOIN last_day
+    WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Product"
+    ORDER BY 100.0 * count(*) FILTER (WHERE "Company response to consumer" = 'Closed with monetary relief') / count(*) DESC, "Product"
+    LIMIT 3
+
+- id: q117
+  question: How many complaints did each of the three credit bureaus get this year?
+  categories: [count, company_name, group_by, time]
+  suite: real_users
+  needs: [credit_bureaus, this_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company", count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d)
+    GROUP BY "Company"
+
+- id: q118
+  question: What were the 3 most common complaints about mortgages last year?
+  categories: [ranking, filter, time]
+  suite: real_users
+  needs: [last_year]
+  notes: A complaint's kind is its Issue.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Product" = 'Mortgage' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+
+- id: q119
+  question: How many student loan complaints were there each year from 2020 to 2025?
+  categories: [group_by, filter, time]
+  suite: real_users
+  gold_sql: |
+    SELECT year(CAST("Date received" AS DATE)) AS year, count(*) FROM raw_complaints
+    WHERE "Product" = 'Student loan' AND year(CAST("Date received" AS DATE)) BETWEEN 2020 AND 2025
+    GROUP BY 1
+
+- id: q120
+  question: Which 5 companies got the most complaints from servicemembers last year?
+  categories: [ranking, multi_value, company_name, time]
+  suite: real_users
+  needs: [last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Tags" LIKE '%Servicemember%' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 5
+
+- id: q121
+  question: Which 3 states had the most complaints from older Americans last year?
+  categories: [ranking, location, multi_value, time]
+  suite: real_users
+  needs: [last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "State" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Tags" LIKE '%Older American%' AND "State" IS NOT NULL
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "State" ORDER BY count(*) DESC, "State" LIMIT 3
+
+- id: q122
+  question: How many complaints last year took more than a week to reach the company?
+  categories: [count, date_math, time]
+  suite: real_users
+  needs: [last_year]
+  notes: More than a week means "Date sent to company" is more than 7 days after "Date received".
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+    WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+      AND CAST("Date sent to company" AS DATE) - CAST("Date received" AS DATE) > 7
+
+- id: q123
+  question: Which 3 companies got the most debt collection complaints last year?
+  categories: [ranking, company_name, filter, time]
+  suite: real_users
+  needs: [last_year]
+  notes: The three credit bureaus get more debt collection complaints than any collector (consumers dispute collection accounts on their reports).
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Product" = 'Debt collection' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 3
+
+- id: q124
+  question: Did Chase or Bank of America get more complaints this year?
+  categories: [ranking, company_name, time]
+  suite: real_users
+  needs: [this_year]
+  notes: Chase is JPMORGAN CHASE & CO.; Bank of America is BANK OF AMERICA, NATIONAL ASSOCIATION. The answer is the company.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION')
+      AND year(CAST("Date received" AS DATE)) = year(last_day.d)
+    GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1
+
+- id: q125
+  question: What share of Wells Fargo's complaints last year were about mortgages?
+  categories: [rate, company_name, filter, time]
+  suite: real_users
+  needs: [last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT 100.0 * count(*) FILTER (WHERE "Product" = 'Mortgage') / count(*)
+    FROM raw_complaints CROSS JOIN last_day
+    WHERE "Company" = 'WELLS FARGO & COMPANY' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+
+# ---------------------------------------------------------------------------------
+# Real users: judgment words (serious, worst, safest), one part
+# ---------------------------------------------------------------------------------
+- id: q126
+  question: What is the most serious complaint people file?
+  categories: [judgment, ranking]
+  suite: real_users
+  needs: [serious, most_serious_complaints, last_3_years]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT r."Issue", r."Sub-issue"
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE s.tier = 'high' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY 1, 2 ORDER BY count(*) DESC, 1, 2 LIMIT 1
+
+- id: q127
+  question: How many serious complaints were there last year?
+  categories: [judgment, count, time]
+  suite: real_users
+  needs: [serious, last_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT count(*)
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE s.tier = 'high' AND year(CAST(r."Date received" AS DATE)) = year(last_day.d) - 1
+
+- id: q128
+  question: What share of Chase's complaints are serious?
+  categories: [judgment, rate, company_name]
+  suite: real_users
+  needs: [serious, last_3_years]
+  notes: With no time given, a company's seriousness uses the last 3 years.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*)
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE r."Company" = 'JPMORGAN CHASE & CO.' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+
+- id: q129
+  question: Which checking account providers are the safest?
+  categories: [judgment, ranking, company_name, filter]
+  suite: real_users
+  needs: [serious, safest_companies, last_3_years, company_rate_minimum]
+  notes: Checking accounts are the product 'Checking or savings account'.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+    rates AS (
+      SELECT r."Company" AS company, count(*) AS complaints,
+             100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+             100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+      FROM raw_complaints r
+      JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+      CROSS JOIN last_day
+      WHERE r."Product" = 'Checking or savings account' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+      GROUP BY r."Company" HAVING count(*) >= 500)
+    SELECT company FROM rates ORDER BY high_pct, medium_pct, complaints DESC, company LIMIT 3
+
+- id: q130
+  question: Is Wells Fargo or Bank of America worse when it comes to serious complaints?
+  categories: [judgment, rate, company_name]
+  suite: real_users
+  needs: [serious, worst_companies, last_3_years]
+  notes: Worse means a higher share of high-severity complaints over the last 3 years. The answer is the company.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT r."Company"
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE r."Company" IN ('WELLS FARGO & COMPANY', 'BANK OF AMERICA, NATIONAL ASSOCIATION')
+      AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY r."Company"
+    ORDER BY 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) DESC,
+             100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) DESC, r."Company"
+    LIMIT 1
+
+- id: q131
+  question: What are the most serious problems people have with debt collectors?
+  categories: [judgment, ranking, filter]
+  suite: real_users
+  needs: [serious, most_serious_complaints, last_3_years]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT r."Issue", r."Sub-issue"
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE s.tier = 'high' AND r."Product" = 'Debt collection'
+      AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY 1, 2 ORDER BY count(*) DESC, 1, 2 LIMIT 3
+
+- id: q132
+  question: Are serious complaints going up? Give the number for each year from 2020 to 2025.
+  categories: [judgment, group_by, time]
+  suite: real_users
+  needs: [serious]
+  gold_sql: |
+    SELECT year(CAST(r."Date received" AS DATE)) AS year, count(*)
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    WHERE s.tier = 'high' AND year(CAST(r."Date received" AS DATE)) BETWEEN 2020 AND 2025
+    GROUP BY 1
+
+- id: q133
+  question: Which 5 companies got the largest number of serious complaints from older Americans in the last 3 years?
+  categories: [judgment, ranking, multi_value, company_name]
+  suite: real_users
+  needs: [serious, last_3_years]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT r."Company"
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE s.tier = 'high' AND r."Tags" LIKE '%Older American%'
+      AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY r."Company" ORDER BY count(*) DESC, r."Company" LIMIT 5
+
+- id: q134
+  question: What share of crypto complaints this year were serious?
+  categories: [judgment, rate, filter, time]
+  suite: real_users
+  needs: [serious, crypto, this_year]
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*)
+    FROM raw_complaints r
+    JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+    CROSS JOIN last_day
+    WHERE (r."Sub-product" = 'Virtual currency' OR r."Product" = 'Virtual currency') AND year(CAST(r."Date received" AS DATE)) = year(last_day.d)
+
+- id: q135
+  question: Which companies are the riskiest when it comes to debt collection?
+  categories: [judgment, ranking, company_name, filter]
+  suite: real_users
+  needs: [serious, worst_companies, last_3_years, company_rate_minimum]
+  notes: Ranked by the share of their debt collection complaints that are high-severity. Third and fourth place are 24.3% and 23.7%.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+    rates AS (
+      SELECT r."Company" AS company, count(*) AS complaints,
+             100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+             100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+      FROM raw_complaints r
+      JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+      CROSS JOIN last_day
+      WHERE r."Product" = 'Debt collection' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+      GROUP BY r."Company" HAVING count(*) >= 500)
+    SELECT company FROM rates ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, company LIMIT 3
+
+- id: q136
+  question: Which 3 companies had the most serious complaints about checking accounts last year?
+  categories: [judgment, ranking, company_name, filter, time]
+  suite: real_users
+  needs: [serious, worst_companies, last_year, company_rate_minimum]
+  notes: Most serious means the highest share of high-severity complaints, among companies with at least 500 checking or savings account complaints last year.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+    rates AS (
+      SELECT r."Company" AS company, count(*) AS complaints,
+             100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+             100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+      FROM raw_complaints r
+      JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+      CROSS JOIN last_day
+      WHERE r."Product" = 'Checking or savings account' AND year(CAST(r."Date received" AS DATE)) = year(last_day.d) - 1
+      GROUP BY r."Company" HAVING count(*) >= 500)
+    SELECT company FROM rates ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, company LIMIT 3
+
+# ---------------------------------------------------------------------------------
+# Real users: several parts (a case passes only when every part is answered)
+# ---------------------------------------------------------------------------------
+- id: q137
+  question: What are the most serious complaints, which companies have them, and which companies are safe?
+  categories: [judgment, ranking, company_name, multi_part]
+  suite: real_users
+  needs: [serious, most_serious_complaints, worst_companies, safest_companies, last_3_years, company_rate_minimum, no_product_named]
+  notes: >
+    Mrunal's question. With no product named, companies are ranked within each of the 4 largest products in
+    which at least 1% of complaints are serious. Credit reporting, the largest, is left out: only 3 of its
+    13.1 million complaints in the window are serious, so its ranking would rest on stray complaints
+    (option B, decided by Mrunal 2026-12-05).
+  parts:
+    - ask: Which 3 high-severity complaint types (Issue and Sub-issue) were filed most in the last 3 years?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT r."Issue", r."Sub-issue"
+        FROM raw_complaints r
+        JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+        CROSS JOIN last_day
+        WHERE s.tier = 'high' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+        GROUP BY 1, 2 ORDER BY count(*) DESC, 1, 2 LIMIT 3
+    - ask: In each of the 4 largest products of the last 3 years in which at least 1% of complaints are high-severity, which 3 companies have the highest share of high-severity complaints?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        c AS (
+          SELECT r."Product" AS product, r."Company" AS company, s.tier
+          FROM raw_complaints r
+          JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+          CROSS JOIN last_day
+          WHERE CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR),
+        top_products AS (
+          SELECT product FROM c GROUP BY product
+          HAVING 100.0 * count(*) FILTER (WHERE tier = 'high') / count(*) >= 1
+          ORDER BY count(*) DESC, product LIMIT 4),
+        rates AS (
+          SELECT product, company, count(*) AS complaints,
+                 100.0 * count(*) FILTER (WHERE tier = 'high') / count(*) AS high_pct,
+                 100.0 * count(*) FILTER (WHERE tier = 'medium') / count(*) AS medium_pct
+          FROM c WHERE product IN (SELECT product FROM top_products)
+          GROUP BY product, company HAVING count(*) >= 500),
+        ranked AS (
+          SELECT product, company,
+                 row_number() OVER (PARTITION BY product ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, company) AS place
+          FROM rates)
+        SELECT product, company FROM ranked WHERE place <= 3
+    - ask: In each of the 4 largest products of the last 3 years in which at least 1% of complaints are high-severity, which 3 companies have the lowest share of high-severity complaints?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        c AS (
+          SELECT r."Product" AS product, r."Company" AS company, s.tier
+          FROM raw_complaints r
+          JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+          CROSS JOIN last_day
+          WHERE CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR),
+        top_products AS (
+          SELECT product FROM c GROUP BY product
+          HAVING 100.0 * count(*) FILTER (WHERE tier = 'high') / count(*) >= 1
+          ORDER BY count(*) DESC, product LIMIT 4),
+        rates AS (
+          SELECT product, company, count(*) AS complaints,
+                 100.0 * count(*) FILTER (WHERE tier = 'high') / count(*) AS high_pct,
+                 100.0 * count(*) FILTER (WHERE tier = 'medium') / count(*) AS medium_pct
+          FROM c WHERE product IN (SELECT product FROM top_products)
+          GROUP BY product, company HAVING count(*) >= 500),
+        ranked AS (
+          SELECT product, company,
+                 row_number() OVER (PARTITION BY product ORDER BY high_pct, medium_pct, complaints DESC, company) AS place
+          FROM rates)
+        SELECT product, company FROM ranked WHERE place <= 3
+
+- id: q138
+  question: How many complaints did Wells Fargo get last year, and what were its 3 most common issues?
+  categories: [count, ranking, company_name, time, multi_part]
+  suite: real_users
+  needs: [last_year]
+  parts:
+    - ask: How many complaints did WELLS FARGO & COMPANY get last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" = 'WELLS FARGO & COMPANY' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+    - ask: What were the 3 most common issues in WELLS FARGO & COMPANY's complaints last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" = 'WELLS FARGO & COMPANY' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+
+- id: q139
+  question: Which state filed the most debt collection complaints last year, and which 3 companies did people there complain about most?
+  categories: [ranking, location, company_name, filter, time, multi_part, dependent_part]
+  suite: real_users
+  needs: [last_year]
+  parts:
+    - ask: Which state filed the most debt collection complaints last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "State" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Product" = 'Debt collection' AND "State" IS NOT NULL
+          AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "State" ORDER BY count(*) DESC, "State" LIMIT 1
+    - ask: In that state, which 3 companies got the most debt collection complaints last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        top_state AS (
+          SELECT "State" AS state FROM raw_complaints CROSS JOIN last_day
+          WHERE "Product" = 'Debt collection' AND "State" IS NOT NULL
+            AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+          GROUP BY "State" ORDER BY count(*) DESC, "State" LIMIT 1)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Product" = 'Debt collection' AND "State" = (SELECT state FROM top_state)
+          AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 3
+
+- id: q140
+  question: How many crypto complaints have there been this year, and which company got the most of them?
+  categories: [count, ranking, filter, company_name, time, multi_part]
+  suite: real_users
+  needs: [crypto, this_year]
+  parts:
+    - ask: How many crypto (virtual currency) complaints were received this year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT count(*) FROM raw_complaints CROSS JOIN last_day
+        WHERE ("Sub-product" = 'Virtual currency' OR "Product" = 'Virtual currency') AND year(CAST("Date received" AS DATE)) = year(last_day.d)
+    - ask: Which company got the most crypto (virtual currency) complaints this year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE ("Sub-product" = 'Virtual currency' OR "Product" = 'Virtual currency') AND year(CAST("Date received" AS DATE)) = year(last_day.d)
+        GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1
+
+- id: q141
+  question: What's the most common student loan complaint lately, and which company gets it the most?
+  categories: [ranking, filter, company_name, time, multi_part, dependent_part]
+  suite: real_users
+  needs: [recently]
+  parts:
+    - ask: What was the most common issue in student loan complaints over the last 12 months?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Product" = 'Student loan' AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 12 MONTH
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 1
+    - ask: Which company got the most student loan complaints with that issue over the last 12 months?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        top_issue AS (
+          SELECT "Issue" AS issue FROM raw_complaints CROSS JOIN last_day
+          WHERE "Product" = 'Student loan' AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 12 MONTH
+          GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 1)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Product" = 'Student loan' AND "Issue" = (SELECT issue FROM top_issue)
+          AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 12 MONTH
+        GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1
+
+- id: q142
+  question: Which product got the most complaints last month, and what were its 3 most common issues?
+  categories: [ranking, filter, time, multi_part, dependent_part]
+  suite: real_users
+  needs: [last_month]
+  parts:
+    - ask: Which product got the most complaints last month?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Product" FROM raw_complaints CROSS JOIN last_day
+        WHERE CAST("Date received" AS DATE) >= date_trunc('month', last_day.d) - INTERVAL 1 MONTH
+          AND CAST("Date received" AS DATE) < date_trunc('month', last_day.d)
+        GROUP BY "Product" ORDER BY count(*) DESC, "Product" LIMIT 1
+    - ask: What were that product's 3 most common issues last month?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        month AS (
+          SELECT * FROM raw_complaints CROSS JOIN last_day
+          WHERE CAST("Date received" AS DATE) >= date_trunc('month', last_day.d) - INTERVAL 1 MONTH
+            AND CAST("Date received" AS DATE) < date_trunc('month', last_day.d)),
+        top_product AS (SELECT "Product" AS product FROM month GROUP BY "Product" ORDER BY count(*) DESC, "Product" LIMIT 1)
+        SELECT "Issue" FROM month WHERE "Product" = (SELECT product FROM top_product)
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+
+- id: q143
+  question: How many complaints did each of the big banks get last year, and which of them most often failed to respond on time?
+  categories: [count, rate, ranking, company_name, boolean_text, time, multi_part]
+  suite: real_users
+  needs: [big_banks, last_year]
+  notes: Two of the banks responded on time to 100% of last year's complaints, so "most often on time" would be a tie; the question asks for the least timely instead.
+  parts:
+    - ask: How many complaints did each of JPMORGAN CHASE & CO., BANK OF AMERICA, WELLS FARGO and CITIBANK get last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Company", count(*) FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+          AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Company"
+    - ask: Which of those four banks had the lowest share of timely responses last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" IN ('JPMORGAN CHASE & CO.', 'BANK OF AMERICA, NATIONAL ASSOCIATION', 'WELLS FARGO & COMPANY', 'CITIBANK, N.A.')
+          AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Company"
+        ORDER BY 100.0 * count(*) FILTER (WHERE "Timely response?" = 'Yes') / count(*), "Company" LIMIT 1
+
+- id: q144
+  question: What share of money transfer complaints are serious, and which money transfer companies are the safest?
+  categories: [judgment, rate, ranking, company_name, filter, multi_part]
+  suite: real_users
+  needs: [serious, safest_companies, last_3_years, company_rate_minimum]
+  notes: Money transfer is the product 'Money transfer, virtual currency, or money service'.
+  parts:
+    - ask: What share of complaints about money transfers, virtual currency or money services in the last 3 years were high-severity?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*)
+        FROM raw_complaints r
+        JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+        CROSS JOIN last_day
+        WHERE r."Product" = 'Money transfer, virtual currency, or money service'
+          AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    - ask: Which 3 money transfer, virtual currency or money service companies had the lowest share of high-severity complaints in the last 3 years?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        rates AS (
+          SELECT r."Company" AS company, count(*) AS complaints,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+          FROM raw_complaints r
+          JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+          CROSS JOIN last_day
+          WHERE r."Product" = 'Money transfer, virtual currency, or money service'
+            AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+          GROUP BY r."Company" HAVING count(*) >= 500)
+        SELECT company FROM rates ORDER BY high_pct, medium_pct, complaints DESC, company LIMIT 3
+
+- id: q145
+  question: Not counting the credit bureaus, which company's complaints grew the most last year, and what were its 3 most common issues?
+  categories: [ranking, company_name, time, multi_part, dependent_part]
+  suite: real_users
+  needs: [credit_bureaus, last_year]
+  notes: Grew the most means the largest increase in number from the year before last to last year.
+  parts:
+    - ask: Apart from Equifax, Experian and TransUnion, which company had the largest increase in complaints from the year before last to last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" NOT IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+        GROUP BY "Company"
+        ORDER BY count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1)
+               - count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 2) DESC, "Company"
+        LIMIT 1
+    - ask: What were that company's 3 most common issues last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        growth AS (
+          SELECT "Company" AS company,
+                 count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 1)
+               - count(*) FILTER (WHERE year(CAST("Date received" AS DATE)) = year(last_day.d) - 2) AS increase
+          FROM raw_complaints CROSS JOIN last_day
+          WHERE "Company" NOT IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+          GROUP BY "Company"),
+        top_company AS (SELECT company FROM growth ORDER BY increase DESC, company LIMIT 1)
+        SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Company" = (SELECT company FROM top_company) AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+
+- id: q146
+  question: How many scam complaints were there last year, and which 3 companies got the most of them?
+  categories: [count, ranking, company_name, time, multi_part]
+  suite: real_users
+  needs: [scams, last_year]
+  parts:
+    - ask: How many complaints last year had an Issue and Sub-issue that the severity table puts under the fraud_scam rule?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT count(*)
+        FROM raw_complaints r
+        JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+        CROSS JOIN last_day
+        WHERE s.rule = 'fraud_scam' AND year(CAST(r."Date received" AS DATE)) = year(last_day.d) - 1
+    - ask: Which 3 companies got the most of those complaints last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT r."Company"
+        FROM raw_complaints r
+        JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+        CROSS JOIN last_day
+        WHERE s.rule = 'fraud_scam' AND year(CAST(r."Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY r."Company" ORDER BY count(*) DESC, r."Company" LIMIT 3
+
+- id: q147
+  question: What are the 3 most common complaints from older Americans in the last 3 years, and how many of their complaints were serious?
+  categories: [judgment, count, ranking, multi_value, multi_part]
+  suite: real_users
+  needs: [serious, last_3_years]
+  parts:
+    - ask: What were the 3 most common issues in complaints tagged Older American in the last 3 years?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Tags" LIKE '%Older American%' AND CAST("Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+    - ask: How many complaints tagged Older American in the last 3 years were high-severity?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT count(*)
+        FROM raw_complaints r
+        JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+        CROSS JOIN last_day
+        WHERE s.tier = 'high' AND r."Tags" LIKE '%Older American%' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+
+- id: q148
+  question: Which credit card companies are the riskiest, and which are the safest?
+  categories: [judgment, ranking, company_name, filter, multi_part]
+  suite: real_users
+  needs: [serious, worst_companies, safest_companies, last_3_years, company_rate_minimum]
+  parts:
+    - ask: Which 3 credit card companies had the highest share of high-severity complaints in the last 3 years?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        rates AS (
+          SELECT r."Company" AS company, count(*) AS complaints,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+          FROM raw_complaints r
+          JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+          CROSS JOIN last_day
+          WHERE r."Product" = 'Credit card' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+          GROUP BY r."Company" HAVING count(*) >= 500)
+        SELECT company FROM rates ORDER BY high_pct DESC, medium_pct DESC, complaints DESC, company LIMIT 3
+    - ask: Which 3 credit card companies had the lowest share of high-severity complaints in the last 3 years?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        rates AS (
+          SELECT r."Company" AS company, count(*) AS complaints,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'high') / count(*) AS high_pct,
+                 100.0 * count(*) FILTER (WHERE s.tier = 'medium') / count(*) AS medium_pct
+          FROM raw_complaints r
+          JOIN definitions.issue_severity s ON s.issue IS NOT DISTINCT FROM r."Issue" AND s.sub_issue IS NOT DISTINCT FROM r."Sub-issue"
+          CROSS JOIN last_day
+          WHERE r."Product" = 'Credit card' AND CAST(r."Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+          GROUP BY r."Company" HAVING count(*) >= 500)
+        SELECT company FROM rates ORDER BY high_pct, medium_pct, complaints DESC, company LIMIT 3
+
+- id: q149
+  question: Apart from the credit bureaus, which company got the most complaints from servicemembers last year, and what did servicemembers complain about most with it?
+  categories: [ranking, multi_value, company_name, time, multi_part, dependent_part]
+  suite: real_users
+  needs: [credit_bureaus, last_year]
+  notes: The second part lists the 3 most common issues. The credit bureaus are left out because they lead by far and within 2% of each other.
+  parts:
+    - ask: Apart from Equifax, Experian and TransUnion, which company got the most complaints tagged Servicemember last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+        SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Tags" LIKE '%Servicemember%' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+          AND "Company" NOT IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+        GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1
+    - ask: What were the 3 most common issues in that company's Servicemember complaints last year?
+      gold_sql: |
+        WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints),
+        top_company AS (
+          SELECT "Company" AS company FROM raw_complaints CROSS JOIN last_day
+          WHERE "Tags" LIKE '%Servicemember%' AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+            AND "Company" NOT IN ('EQUIFAX, INC.', 'Experian Information Solutions Inc.', 'TRANSUNION INTERMEDIATE HOLDINGS, INC.')
+          GROUP BY "Company" ORDER BY count(*) DESC, "Company" LIMIT 1)
+        SELECT "Issue" FROM raw_complaints CROSS JOIN last_day
+        WHERE "Tags" LIKE '%Servicemember%' AND "Company" = (SELECT company FROM top_company)
+          AND year(CAST("Date received" AS DATE)) = year(last_day.d) - 1
+        GROUP BY "Issue" ORDER BY count(*) DESC, "Issue" LIMIT 3
+
+- id: q150
+  question: Which 3 companies most often publicly disputed the facts in complaints against them over the last 3 years?
+  categories: [ranking, rate, company_name, business_metric]
+  suite: real_users
+  needs: [last_3_years, company_rate_minimum]
+  notes: The share of the company's complaints whose public response is 'Company disputes the facts presented in the complaint', among companies with at least 500 complaints in the window.
+  gold_sql: |
+    WITH last_day AS (SELECT max(CAST("Date received" AS DATE)) AS d FROM raw_complaints)
+    SELECT "Company" FROM raw_complaints CROSS JOIN last_day
+    WHERE CAST("Date received" AS DATE) > last_day.d - INTERVAL 3 YEAR
+    GROUP BY "Company" HAVING count(*) >= 500
+    ORDER BY 100.0 * count(*) FILTER (WHERE "Company public response" = 'Company disputes the facts presented in the complaint') / count(*) DESC, "Company"
+    LIMIT 3

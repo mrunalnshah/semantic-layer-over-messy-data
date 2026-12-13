@@ -1,0 +1,15 @@
+# s9: s8 plus worked examples in the plan prompt.
+title: Worked examples
+author: Mrunal Shah
+summary: >
+  s8, with eight worked examples in the plan prompt: a made-up question and the plan
+  for it, as JSON. Between them they fill in every field of the form. They are written
+  for the purpose, never taken from the benchmark, and code's SQL for each runs on the
+  data. Everything else is s8's. The difference from s8 is the value of showing the
+  small model filled-in plans, against the extra tokens they cost.
+tables: s5_ready_tables
+builds_on: s8_result_checks
+pipeline:
+  repair: 1
+  plan: true
+  checks: true
